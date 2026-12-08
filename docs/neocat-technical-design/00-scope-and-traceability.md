@@ -9,7 +9,7 @@
 | 项 | 决策 |
 |---|---|
 | 后端运行时 | JDK 17 + Spring Boot 3.3 + Spring Modulith（单进程，Modulith 模块 = 业务包） |
-| 依赖管理 | `backend` 与 `client-java` 各自独立 Maven 项目，无根 POM；协议同源 `proto/` |
+| 依赖管理 | `backend` 与 `client-java` 各自独立 Maven 项目，无根 POM；协议同源 `proto/`；Spring 接入为可选的第三模块 `client-java-spring` |
 | 协议源 | 仓库根 `proto/neocat/ingest/v1/ingest.proto` 为唯一事实源；两端各自生成 Java 类，不设协议模块（见 04 §1.1） |
 | ORM | MyBatis（仅用于 MySQL 配置与元数据） |
 | 配置中心 | Apollo（技术参数：队列容量、批量大小、超时、保留期等）；平台业务值存 MySQL |

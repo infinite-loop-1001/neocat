@@ -114,6 +114,28 @@ class TraceAssembleSpec extends Specification {
         result.getRoot().spans().size() == 3
     }
 
+    def '本地嵌套关系穿过 TraceAssembler，远程下游用显式字段而非操作名定位缺失节点'() {
+        given:
+        def at = NOW.minusSeconds(5).toEpochMilli()
+        def nodes = [new TraceNode('root', 'TRANSACTION', 'URL', '/orders', '0', at, 100, null, [:]),
+                     new TraceNode('call', 'REMOTE_CALL', 'RPC', 'POST /pay', '0', at + 1, 30, null, [:], 'root', 'payment'),
+                     new TraceNode('event', 'EVENT', 'business', 'sent', '0', at + 2, 0, null, [:], 'call', null)]
+        def tree = new TraceTree('m', 'm', null, 'order', 'i', at, 'fp', nodes)
+        def store = Stub(RawTreeStore) {
+            findByMessageId('m') >> tree
+            findByRootMessageId('m') >> [tree]
+            relationsByRoot('m') >> []
+        }
+
+        when:
+        def result = new TraceAssembler(store).assemble('m', NOW, RETENTION)
+
+        then:
+        result.root.spans()*.parentNodeId == [null, 'root', 'call']
+        result.root.children()*.serviceName() == ['payment']
+        result.root.countMissing() == 1
+    }
+
     // ── 缺失节点（从未收到） ─────────────────────────────────
 
     def "已知父子关系但子树未收到时显示缺失节点"() {

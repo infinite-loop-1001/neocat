@@ -99,6 +99,7 @@ public class OrgAdminController {
     @ApiResponse(responseCode = "200", description = "直接成员账号标识列表")
     @GetMapping("/orgs/{id}/members")
     public ResponseEntity<List<String>> members(HttpServletRequest request, @PathVariable long id) {
+        // todo: 添加打点
         requireAdmin(request);
         if (Objects.isNull(nodes.findById(id))) {
             throw new ResourceNotFoundException(ErrorCode.ORG_NOT_FOUND, id);

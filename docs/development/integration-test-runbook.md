@@ -86,7 +86,7 @@ curl -fsS -b "$COOKIE_JAR" "$BASE/api/orgs/mine" | jq .
 | T08 / 8 管成员 | 根添加用户后 GET `/api/orgs/mine`，叶直加/移除成员、再移除根成员；另一用户/管理员（非成员）访问 `/api/dashboards?orgId=...`。 | 继承直系 + 祖先，即时撤权；管理员无组织资源旁路；`nc_org_member/nc_effective_leaf` 与访问一致。 |
 | T09 / 9 改拓扑 | 叶子无资源时新建子节点；另在有大盘/组织告警的叶子下尝试新建；重命名并查看预览。 | 无资源可改为非叶；有资源拒绝且拓扑不变；`nc_org_resource` 与源表一致，任何不一致都拒绝放行。 |
 | T10 / 10 删叶 | 对有大盘/卡片/组织告警的叶子 GET `/api/orgs/{id}/deletion-preview`；错误 confirmName、非叶删除、正确 `DELETE ...?confirmName=`。 | 预览计数与源表相同；前两种拒绝且无副作用；正确删除原子清理资源/投影/成员，其他组织不受影响；事务失败注入见 T34。 |
-| T11 / 11 本地上报 | `client-java` 注入自行实现的真实 HTTP `MessageSender` 发送 v1 树（仓库**没有内置 HTTP sender**）；或按 §4 `protoc` 生成二进制发送。 | HTTP 202 Protobuf ACCEPTED 仅代表受理；随后查 `nc_service/nc_instance`、ClickHouse 落库及报表。当前独立令牌上报路径受鉴权冲突阻断；SDK 停机 flush/发送失败不抛业务异常需在真实 sender 下另测。 |
+| T11 / 11 本地上报 | `client-java` 用内置 `HttpMessageSender`（或 `NeoCat.create(config)`）发送 v1 树；也可按 §4 `protoc` 生成二进制手工发送。 | HTTP 202 Protobuf ACCEPTED 仅代表受理；随后查 `nc_service/nc_instance`、ClickHouse 落库及报表。当前独立令牌上报路径受鉴权冲突阻断（服务端尚未校验 `X-NC-Token`）；SDK 停机 flush / 发送失败不抛业务异常已有单测，仍需在真实后端下复验。 |
 | T12 / 12 校验 | 带有效登录 Cookie 分别请求空树、错误版本、坏 Protobuf、无效字段/超大小/节点数；另以无 Cookie、仅错/正确 `X-NC-Token` 发送。 | 已鉴权请求的格式/容量错误按 HTTP 400 等状态返回 Protobuf `REJECTED` 与错误码，不能写入报表；当前 Controller 未读取令牌，无 Cookie 的请求预计被会话拦截并返回 **401 JSON**，不是 ingest Protobuf；若被放行则记录安全缺陷，不判令牌验证通过。 |
 | T13 / 13 发现 | 首报新服务/实例，用 `/api/services?kind=TRANSACTION&range=RECENT_1H` 及 `/api/services/{service}/instances?...`，核查 `nc_service/nc_instance`。 | 身份校验通过即发现；目录按范围/类型仅显示有数据项。异步报表需等完整分钟/实际数据落库后再判断筛选。 |
 | T14 / 14 幂等 | 相同 `message_id`/相同内容重复报，再用相同 ID 改耗时发送；查 ClickHouse `nc_quality_event` 与聚合。 | 同内容 `DUPLICATE`，数量不增加；异内容 409 `REJECTED`/ID_CONFLICT 并有质量事件。重启后幂等窗口语义另行核验，不能声称永久去重。 |
@@ -110,6 +110,23 @@ curl -fsS -b "$COOKIE_JAR" "$BASE/api/orgs/mine" | jq .
 | T32 / 32 收件人变化 | 从叶移除成员、禁用用户，观察规则 recipients 与 channels；最后收件人被移除后重新加人。 | 失权/禁用移除对应收件人，规则通道字段不随最后收件人清零，启用但无人仍判定不送；补人重建窗口；重启后数据仍一致。 |
 
 ## 4. 可复制的 Protobuf 上报基线
+
+### T17 本地嵌套专项（NOT_RUN）
+
+使用静态 SDK 在同一线程依次创建 `URL root → CALL service → SQL query → Event done`，
+按反向顺序 complete，保存 SDK sender 观测、真实接收响应、ClickHouse `nc_raw_tree.payload`、
+`/api/traces/{messageId}` 响应和页面截图。根完成前不得发送子记录；根完成后仅一棵树、四个节点，
+节点 timestamp 为创建时间，父子关系为 `service→root`、`query→service`、`done→query`。
+SQL/CALL/URL 在报表各计一次，父耗时包含子耗时，Event 不显示耗时。
+
+另测兄弟节点、三层递归、父先 complete 导致后代 INCOMPLETE、重复 complete、
+clear 丢弃未完成树、超节点上限整树丢弃、并发线程隔离及 Servlet 真实异步移交/完成。
+Trace payload 与 HTTP span 的 `parentNodeId` 必须读回一致；旧平铺数据不伪造父节点。
+伪造悬空父节点、自引用及环时须整树 REJECTED，不产生报表或原始树。
+此项只扩充 T17，不改变 T11 仍存在的独立令牌鉴权阻断；无真实上报条件时记 BLOCKED，
+不可用离线 Protobuf/Mock 存储规格或默认 mock 页面代替现场验收。
+
+### 上报基线
 
 在仓库根目录运行（`protoc` 的 message 名称以 `proto/neocat/ingest/v1/ingest.proto` 为准）：
 

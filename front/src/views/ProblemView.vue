@@ -7,10 +7,16 @@
 
     <div class="problem-matrix">
       <div v-for="group in groups" :key="group.category" class="problem-group">
-        <div class="problem-group-title">
+        <div
+          class="problem-group-title"
+          :class="{
+            'is-exception': group.total > 0 && group.rawCategory.toUpperCase() === 'EXCEPTION',
+            'is-slow': group.total > 0 && group.rawCategory.toUpperCase() !== 'EXCEPTION',
+          }"
+        >
           <span class="problem-category">{{ group.category }}</span>
           <span class="problem-meta">
-            <span class="num">{{ group.total }}</span>
+            <span class="num" :class="group.total === 0 ? 'num-zero' : ''">{{ group.total }}</span>
             <span>hits</span>
           </span>
         </div>
@@ -43,8 +49,8 @@
                 @keydown.enter="openSeries(group.rawCategory, row.name)"
               >
                 <td class="mono strong">{{ row.name }}</td>
-                <td class="num">{{ row.total }}</td>
-                <td class="num">
+                <td class="num" :class="group.rawCategory.toUpperCase() === 'EXCEPTION' && row.total > 0 ? 'num-danger' : ''">{{ row.total }}</td>
+                <td class="num" :class="!group.supportsPercentile || row.tp99 === null ? 'num-zero' : ''">
                   {{ group.supportsPercentile ? row.tp99 ?? "—" : "—" }}
                 </td>
                 <td class="problem-samples">
@@ -53,6 +59,7 @@
                       v-for="(sample, index) in row.samples"
                       :key="sample.messageId"
                       class="log-glyph"
+                      :class="`band-${glyphAt(index, row.samples.length)}`"
                       type="button"
                       :title="tooltip(sample)"
                       @click.stop="openTrace(sample.messageId)"

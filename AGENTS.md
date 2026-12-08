@@ -42,8 +42,10 @@ NeoCat 由三部分组成：Spring Boot 3.3 + Spring Modulith 后端、Java SDK�
 
 ## 仓库结构（不明显的地方）
 
-- **没有根 `pom.xml`，也没有 `mvnw`。** `backend/` 与 `client-java/` 是两个独立 Maven 模块，
-  没有父 POM。用 `-f` 分别构建。
+- **没有根 `pom.xml`，也没有 `mvnw`。** `backend/`、`client-java/` 与可选的 `client-java-spring/`
+  是三个独立 Maven 模块，没有父 POM。用 `-f` 分别构建。
+- `client-java` 是**零框架依赖**的核心 SDK（类路径上不能出现 `org/springframework`，有规格守着）；
+  Spring MVC 的入口拦截器与自动装配放在 `client-java-spring`，它依赖 `client-java` 并在本地安装后构建。
 - 文档里可能仍写着 `./mvnw -pl backend ...` —— 那是过期的，用下面的命令。
 - **不是 Git 仓库。** 无法提交、diff 或推送。
 - 后端模块位于 `backend/src/main/java/com/neocat/{identity,organization,platform,catalog,ingest,analysis,trace,query,dashboard,alert}`，另有 `common`、`protocol`。模块边界由代码强制，不只是约定（见下文）。
@@ -56,6 +58,8 @@ NeoCat 由三部分组成：Spring Boot 3.3 + Spring Modulith 后端、Java SDK�
 ```bash
 mvn -f backend/pom.xml test
 mvn -f client-java/pom.xml test
+mvn -f client-java/pom.xml install -DskipTests   # client-java-spring 依赖它的本地安装
+mvn -f client-java-spring/pom.xml test
 mvn -f backend/pom.xml -DskipTests package
 mvn -f client-java/pom.xml -DskipTests package
 

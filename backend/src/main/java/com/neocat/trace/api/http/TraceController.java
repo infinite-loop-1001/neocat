@@ -43,8 +43,11 @@ public class TraceController {
 
     private final TraceAssembler assembler;
 
-    public TraceController(TraceAssembler assembler) {
+    private final TraceConvert convert;
+
+    public TraceController(TraceAssembler assembler, TraceConvert convert) {
         this.assembler = assembler;
+        this.convert = convert;
     }
     @Operation(operationId = "getTrace", summary = "组装单条消息的调用链",
             description = "MISSING 与 EXPIRED 分开表达：超过留存期返回 410 TRACE_EXPIRED，"
@@ -65,6 +68,6 @@ public class TraceController {
             throw new ResourceNotFoundException(ErrorCode.TRACE_NOT_FOUND);
         }
 
-        return ResponseEntity.ok(TraceConvert.response(messageId, result));
+        return ResponseEntity.ok(convert.response(messageId, result));
     }
 }

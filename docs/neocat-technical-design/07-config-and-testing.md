@@ -72,12 +72,15 @@
 | 应用服务单测 | `app` 用例（`@ApplicationModuleTest`） | Mapper、ClickHouse DAO、Apollo、通道、时钟、队列 | 模块内领域逻辑 |
 | 事件契约单测 | 发布/订阅 | 订阅者 | 事件载荷 |
 | 跨模块契约单测 | 模块 `api` 接口 | 被调用模块实现 | 调用方逻辑 |
-| SDK 单测 | `client-java` | `MessageSender`（真实实现为 HTTP，单测用假实现） | 队列、批处理、错误吞掉 |
+| SDK 单测 | `client-java` | 发送（回环端口上的 JDK `HttpServer`；队列与批处理用假实现） | 队列、批处理、错误吞掉、HTTP 头与字节 |
+| Spring 接入单测 | `client-java-spring` | 不启动容器：`MockMvc` + `MockHttpServletRequest` 驱动拦截器 | MVC 回调顺序、白名单、自动装配条件 |
 
 ### 2.2 纪律（硬约束）
 
-1. **只跑单测**：`mvn -f backend/pom.xml test` 与 `mvn -f client-java/pom.xml test` 在无中间件环境下必须全绿；已缓存构建依赖可加 `-o`。
-   两者都不依赖任何协议模块先安装 —— 协议类由各模块从仓库根 `proto/` 自行生成（04 §1.1）。
+1. **只跑单测**：`mvn -f backend/pom.xml test`、`mvn -f client-java/pom.xml test` 与 `mvn -f client-java-spring/pom.xml test` 在无中间件环境下必须全绿；已缓存构建依赖可加 `-o`。
+   它们都不依赖任何协议模块先安装 —— 协议类由各模块从仓库根 `proto/` 自行生成（04 §1.1）；
+   `client-java-spring` 只依赖 `client-java` 的本地安装（先 `mvn -f client-java/pom.xml install -DskipTests`）。
+   三个模块的测试都不联网：HTTP 发送用回环端口上的 JDK `HttpServer` 验收。
 2. **禁止**启动或连接 MySQL、ClickHouse、Apollo、Redis、SMTP、钉钉、飞书。
 3. **禁止** H2 / Testcontainers 冒充中间件。
 4. Mapper 与 DAO 的**连通性留待人工**：提供 `infra` 实现但不写集成测；`@Tag("integration")` 标记，默认不执行。
@@ -101,7 +104,8 @@
 | query | 全部时间范围与粒度；部分覆盖桶；缺数≠0；QPS 分母三态；环比桶序号对齐；取样 30 条倒序；分位合并 |
 | dashboard | 非叶子拒绝；单位校验（+/- 兼容、*/推导、除零不可计算）；缺数入缺；公式变更通知告警并使规则关闭清零；下钻不改默认聚合 |
 | alert | 保存即关闭；启用后只从启用点建窗；X=3 第 3 点触发；持续满足每分钟触发；缺数打断；AND/OR；编辑自动关闭；收件人移除；无人仍评估不发送；补人重建窗口；卡片删除致规则失效保留 |
-| client-java | 队列满丢弃计数；发送异常不抛出；批量 flush；shutdown 尽力；message_id 唯一；协议生成类不含任何 Spring 类型 |
+| client-java | 队列满丢弃计数；发送异常不抛出；批量 flush；shutdown 尽力（含无参版本）；message_id 唯一；协议生成类不含任何 Spring 类型；`builder()` 与 `create(config)` 的必填校验；`setStatus(Throwable)` 置失败并带异常名 |
+| client-java-spring | 每请求一条 URL 记录；异常与 ≥400 响应码判失败；路径白名单与 Header 白名单都不产生记录；非 REQUEST 分发不重复计数；拦截器不改结果；自动装配在缺端点或缺 SDK 时静默跳过 |
 
 ### 2.4 覆盖率目标
 

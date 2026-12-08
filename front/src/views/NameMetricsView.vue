@@ -37,10 +37,10 @@
           @click="open(row.name)"
           @keydown.enter="open(row.name)"
         >
-          <td class="strong">{{ row.name }}</td>
+          <td class="strong mono">{{ row.name }}</td>
           <td class="num">{{ row.total }}</td>
-          <td class="num">{{ row.failures }}</td>
-          <td class="num">{{ showsDuration ? row.avg ?? "—" : "—" }}</td>
+          <td class="num" :class="row.failures > 0 ? 'num-danger' : 'num-zero'">{{ row.failures }}</td>
+          <td class="num" :class="!showsDuration ? 'num-zero' : ''">{{ showsDuration ? row.avg ?? "—" : "—" }}</td>
           <template v-if="showsDuration">
             <td class="num">{{ row.tp90 ?? "—" }}</td>
             <td class="num">{{ row.tp95 ?? "—" }}</td>

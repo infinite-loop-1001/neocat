@@ -51,6 +51,7 @@ public class CatalogController {
             @RequestParam(defaultValue = "TRANSACTION") String kind,
             @Parameter(description = "窗口起点（epoch millis），省略表示到终点前 1 小时") @RequestParam(required = false) Long from,
             @Parameter(description = "窗口终点（epoch millis），省略表示当前时刻") @RequestParam(required = false) Long to) {
+        // todo: 添加打点
         TimeRange range = range(from, to);
         ReportKind reportKind = parseKind(kind);
 

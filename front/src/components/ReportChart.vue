@@ -50,6 +50,20 @@ const option = computed(() => ({
   grid: { left: 56, right: 24, top: props.thresholdLines?.length || props.series.length > 1 ? 40 : 24, bottom: 44 },
   tooltip: {
     trigger: "axis",
+    backgroundColor: "#ffffff",
+    borderColor: "#181a1f",
+    borderWidth: 1,
+    padding: [8, 10],
+    extraCssText: "box-shadow: none; border-radius: 2px;",
+    textStyle: {
+      color: "#111317",
+      fontFamily: "IBM Plex Mono, SF Mono, Menlo, monospace",
+      fontSize: 12,
+    },
+    axisPointer: {
+      type: "line",
+      lineStyle: { color: "#9198a3", type: "dashed", width: 1 },
+    },
     formatter: (params: { seriesName: string; dataIndex: number }[]) => {
       if (!params.length) return "";
       // params 可能只含历史线（当前线被图例隐藏），不能拿历史桶日期作标题。
@@ -68,17 +82,32 @@ const option = computed(() => ({
     },
   },
   legend: props.series.length > 1
-    ? { type: "scroll", left: 56, right: 24, itemGap: 12, textStyle: { fontSize: 11 } }
+    ? {
+        type: "scroll",
+        left: 56,
+        right: 24,
+        itemGap: 14,
+        textStyle: { fontSize: 11, color: "#3c424d", fontFamily: "IBM Plex Mono, monospace" },
+      }
     : undefined,
   xAxis: {
     type: "category",
     data: (props.series[0]?.points.length
       ? props.series[0].points.map((p) => p.bucketStart) : props.axisTimes ?? []).map(formatTime),
-    axisLabel: { fontSize: 11, hideOverlap: true },
+    axisLine: { lineStyle: { color: "#c8cdd5" } },
+    axisTick: { lineStyle: { color: "#c8cdd5" } },
+    axisLabel: { fontSize: 11, color: "#666e7a", fontFamily: "IBM Plex Mono, monospace", hideOverlap: true },
   },
-  yAxis: { type: "value", scale: true, axisLabel: { fontSize: 11 },
+  yAxis: {
+    type: "value",
+    scale: true,
+    axisLine: { show: false },
+    axisTick: { show: false },
+    splitLine: { lineStyle: { color: "#eceef2", type: "dashed" } },
+    axisLabel: { fontSize: 11, color: "#666e7a", fontFamily: "IBM Plex Mono, monospace" },
     ...(props.axisTimes && !props.series.some((s) => s.points.some((p) => toChartValue(p) !== null))
-      ? { min: 0, max: 1, interval: 0.25, axisLine: { show: true } } : {}) },
+      ? { min: 0, max: 1, interval: 0.25, axisLine: { show: true, lineStyle: { color: "#c8cdd5" } } } : {}),
+  },
   series: props.series.map((s) => ({
     name: s.name,
     type: "line",
@@ -94,6 +123,8 @@ const option = computed(() => ({
       ? {
           silent: true,
           symbol: "none",
+          lineStyle: { color: "#c92a2a", type: "dashed", width: 1.5 },
+          label: { color: "#c92a2a", fontFamily: "IBM Plex Mono, monospace", fontSize: 11 },
           data: props.thresholdLines.map((line) => ({ yAxis: line.value, name: line.direction })),
         }
       : undefined,

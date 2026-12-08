@@ -2,18 +2,27 @@
   <div class="login-page">
     <form class="login-panel" @submit.prevent="submit">
       <header class="login-head">
-        <h1>修改密码</h1>
+        <div class="login-brand-row">
+          <span class="brand-mark" aria-hidden="true"><span /><span /><span /><span /></span>
+          <h1>修改密码</h1>
+        </div>
         <p class="login-sub">首次登录或密码重置后必须先修改密码</p>
       </header>
 
-      <label class="field-label" for="old">当前密码</label>
-      <PasswordField id="old" v-model="oldPassword" autocomplete="current-password" required />
+      <div class="login-field">
+        <label class="field-label" for="old">当前密码</label>
+        <PasswordField id="old" v-model="oldPassword" autocomplete="current-password" required />
+      </div>
 
-      <label class="field-label" for="next">新密码（至少 8 位）</label>
-      <PasswordField id="next" v-model="newPassword" autocomplete="new-password" required />
+      <div class="login-field">
+        <label class="field-label" for="next">新密码（至少 8 位）</label>
+        <PasswordField id="next" v-model="newPassword" autocomplete="new-password" required />
+      </div>
 
-      <label class="field-label" for="confirm">确认新密码</label>
-      <PasswordField id="confirm" v-model="confirmPassword" autocomplete="new-password" required />
+      <div class="login-field">
+        <label class="field-label" for="confirm">确认新密码</label>
+        <PasswordField id="confirm" v-model="confirmPassword" autocomplete="new-password" required />
+      </div>
 
       <p v-if="error" class="form-error" role="alert">{{ error }}</p>
 

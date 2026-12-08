@@ -43,7 +43,7 @@
                 <td>
                   <button
                     v-if="sample.traceAvailable"
-                    class="btn btn-ghost"
+                    class="btn btn-ghost btn-sm"
                     type="button"
                     @click="openTrace(sample.messageId)"
                   >

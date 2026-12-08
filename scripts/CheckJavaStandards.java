@@ -143,7 +143,9 @@ public final class CheckJavaStandards {
                 String source = Files.readString(Path.of(unit.getSourceFile().toUri()));
                 String filePath = Path.of(unit.getSourceFile().toUri()).toString().replace('\\', '/');
                 boolean backendProduction = filePath.contains("/backend/src/main/java/");
-                boolean handwrittenProduction = backendProduction || filePath.contains("/client-java/src/main/java/");
+                boolean handwrittenProduction = backendProduction
+                        || filePath.contains("/client-java/src/main/java/")
+                        || filePath.contains("/client-java-spring/src/main/java/");
                 String packageName = Objects.isNull(unit.getPackageName()) ? "" : unit.getPackageName().toString();
                 boolean timeImplementation = Objects.equals(packageName, "com.neocat.common.time.clock")
                         && filePath.endsWith("/TimeProvider.java");

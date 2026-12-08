@@ -6,9 +6,17 @@ import com.neocat.ingest.domain.tree.MetricValue;
 import com.neocat.ingest.domain.tree.NodeKind;
 import com.neocat.ingest.domain.tree.RawNode;
 import com.neocat.ingest.config.IngestConfig;
+
 import java.util.HashSet;
+import java.util.ArrayDeque;
+import java.util.Deque;
+import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.Objects;
+
+import com.google.common.collect.Lists;
+import com.google.common.collect.Maps;
 import org.apache.commons.collections4.CollectionUtils;
 import org.springframework.modulith.NamedInterface;
 import org.springframework.stereotype.Component;
@@ -28,7 +36,9 @@ public class TreeValidator {
 
     private static final int MAX_FIELD_LENGTH = 256;
 
-    /** 批次级校验：协议版本、批次树数、批次字节。 */
+    /**
+     * 批次级校验：协议版本、批次树数、批次字节。
+     */
     public ValidationOutcome validateBatch(IngestBatch batch, int payloadBytes) {
         if (Objects.isNull(batch) || Objects.isNull(batch.getProtocolVersion())
                 || !Objects.equals(IngestBatch.SUPPORTED_VERSION, batch.getProtocolVersion())) {
@@ -48,7 +58,10 @@ public class TreeValidator {
         }
         return ValidationOutcome.ok();
     }
-    /** 单树校验：必填字段、字段长度、节点数量、节点唯一性、数值合法性。 */
+
+    /**
+     * 单树校验：必填字段、字段长度、节点数量、节点唯一性、数值合法性。
+     */
     public ValidationOutcome validateTree(MessageTree tree) {
         if (Objects.isNull(tree)) {
             return ValidationOutcome.reject(ValidationOutcome.MALFORMED_TREE, "MessageTree 为空");
@@ -87,6 +100,7 @@ public class TreeValidator {
         }
         return ValidationOutcome.ok();
     }
+
     private ValidationOutcome validateNodes(MessageTree tree) {
         Set<String> seenNodeIds = new HashSet<>();
         for (RawNode node : tree.getNodes()) {
@@ -113,8 +127,48 @@ public class TreeValidator {
                 }
             }
         }
-        return ValidationOutcome.ok();
+        return validateParents(tree);
     }
+
+    /**
+     * 两遍处理允许子节点先于父节点传入；拓扑遍历避免深层树递归溢出。
+     */
+    private ValidationOutcome validateParents(MessageTree tree) {
+        Map<String, RawNode> byId = Maps.newHashMap();
+        Map<String, List<String>> children = Maps.newHashMap();
+        Deque<String> ready = new ArrayDeque<>();
+        for (RawNode node : tree.getNodes()) {
+            byId.put(node.getNodeId(), node);
+        }
+        for (RawNode node : tree.getNodes()) {
+            String parentId = node.getParentNodeId();
+            if (Objects.isNull(parentId) || parentId.isBlank()) {
+                ready.add(node.getNodeId());
+                continue;
+            }
+            RawNode parent = byId.get(parentId);
+            if (Objects.equals(parentId, node.getNodeId()) || Objects.isNull(parent)) {
+                return ValidationOutcome.reject(ValidationOutcome.MALFORMED_TREE, "父节点不存在或引用自身：" + parentId);
+            }
+            if (!Objects.equals(parent.getKind(), NodeKind.TRANSACTION)
+                    && !Objects.equals(parent.getKind(), NodeKind.REMOTE_CALL)) {
+                return ValidationOutcome.reject(ValidationOutcome.MALFORMED_TREE, "父节点必须是有范围的事务节点：" + parentId);
+            }
+            children.computeIfAbsent(parentId, ignored -> Lists.newArrayList()).add(node.getNodeId());
+        }
+        int visited = 0;
+        while (CollectionUtils.isNotEmpty(ready)) {
+            String id = ready.remove();
+            visited++;
+            List<String> descendants = children.get(id);
+            if (CollectionUtils.isNotEmpty(descendants)) {
+                ready.addAll(descendants);
+            }
+        }
+        return visited == byId.size() ? ValidationOutcome.ok()
+                : ValidationOutcome.reject(ValidationOutcome.MALFORMED_TREE, "树内父子关系存在环");
+    }
+
     private ValidationOutcome validateMetric(RawNode node) {
         MetricValue metric = node.getMetric();
         if (Objects.isNull(metric)) {
@@ -126,6 +180,7 @@ public class TreeValidator {
         }
         return ValidationOutcome.ok();
     }
+
     private boolean isBlankOrTooLong(String value) {
         return Objects.isNull(value) || value.isBlank() || value.length() > MAX_FIELD_LENGTH;
     }

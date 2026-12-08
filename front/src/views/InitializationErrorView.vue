@@ -1,8 +1,11 @@
 <template>
   <div class="login-page">
-    <section class="login-panel" :aria-busy="busy">
+    <section class="login-panel is-error" :aria-busy="busy">
       <header class="login-head">
-        <h1>暂时无法进入 NeoCat</h1>
+        <div class="login-brand-row">
+          <span class="brand-mark" aria-hidden="true"><span /><span /><span /><span /></span>
+          <h1>暂时无法进入 NeoCat</h1>
+        </div>
         <p class="login-sub">需要先确认平台是否已经初始化。</p>
       </header>
       <p class="form-error" role="alert">{{ error }}</p>

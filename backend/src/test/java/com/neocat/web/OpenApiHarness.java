@@ -38,6 +38,7 @@ import com.neocat.query.api.http.convert.ReportConvert;
 import com.neocat.query.infra.service.MetricCountQueryService;
 import com.neocat.query.infra.service.ReportQueryService;
 import com.neocat.trace.api.http.TraceController;
+import com.neocat.trace.api.http.convert.TraceConvert;
 import com.neocat.trace.domain.tree.TraceAssembler;
 import java.util.List;
 import java.util.Map;
@@ -115,6 +116,7 @@ public final class OpenApiHarness {
             beanFactory.registerSingleton("alertConvert", Mappers.getMapper(AlertConvert.class));
             beanFactory.registerSingleton("dashboardConvert", Mappers.getMapper(DashboardConvert.class));
             beanFactory.registerSingleton("reportConvert", new ReportConvert(json));
+            beanFactory.registerSingleton("traceConvert", Mappers.getMapper(TraceConvert.class));
         };
     }
 

@@ -7,7 +7,8 @@ export function sourceFiles(root) {
     const file = path.join(directory, entry.name);
     return entry.isDirectory() ? walk(file) : /\.(java|groovy)$/.test(file) ? [file] : [];
   });
-  return ['backend/src', 'client-java/src', 'scripts'].flatMap(directory => walk(path.join(root, directory)));
+  return ['backend/src', 'client-java/src', 'client-java-spring/src', 'scripts']
+    .flatMap(directory => walk(path.join(root, directory)));
 }
 
 export function codeOnly(source) {

@@ -11,58 +11,76 @@
     </p>
 
     <div class="alert-form">
-      <label class="field-label" for="scope">作用范围</label>
-      <select id="scope" v-model="draft.scope" class="select-field">
-        <option value="SERVICE">服务告警（任意登录用户可配）</option>
-        <option value="ORGANIZATION">组织告警（仅叶子有效成员）</option>
-      </select>
+      <div class="form-grid-2">
+        <div class="form-field">
+          <label class="field-label" for="scope">作用范围</label>
+          <select id="scope" v-model="draft.scope" class="select-field">
+            <option value="SERVICE">服务告警（任意登录用户可配）</option>
+            <option value="ORGANIZATION">组织告警（仅叶子有效成员）</option>
+          </select>
+        </div>
 
-      <label v-if="draft.scope === 'ORGANIZATION'" class="field-label" for="org">叶子组织</label>
-      <select v-if="draft.scope === 'ORGANIZATION'" id="org" v-model.number="draft.orgId" class="select-field">
-        <option v-for="org in leafOrgs" :key="org.id" :value="org.id">{{ org.name }}</option>
-      </select>
+        <div v-if="draft.scope === 'ORGANIZATION'" class="form-field">
+          <label class="field-label" for="org">叶子组织</label>
+          <select id="org" v-model.number="draft.orgId" class="select-field">
+            <option v-for="org in leafOrgs" :key="org.id" :value="org.id">{{ org.name }}</option>
+          </select>
+        </div>
 
-      <label class="field-label" for="service">目标服务</label>
-      <select id="service" v-model="draft.service" class="select-field">
-        <option v-for="s in services" :key="s.name" :value="s.name">{{ s.name }}</option>
-      </select>
+        <div class="form-field">
+          <label class="field-label" for="service">目标服务</label>
+          <select id="service" v-model="draft.service" class="select-field">
+            <option v-for="s in services" :key="s.name" :value="s.name">{{ s.name }}</option>
+          </select>
+        </div>
 
-      <label class="field-label" for="stat">统计项</label>
-      <input id="stat" v-model="draft.stat" class="field mono" placeholder="例如 FAILURE_RATE" />
+        <div class="form-field">
+          <label class="field-label" for="stat">统计项</label>
+          <input id="stat" v-model="draft.stat" class="field mono" placeholder="例如 FAILURE_RATE" />
+        </div>
 
-      <label class="field-label" for="comparator">比较</label>
-      <div class="threshold-row">
-        <select id="comparator" v-model="draft.comparator" class="select-field">
-          <option value="GT">大于</option>
-          <option value="GTE">大于等于</option>
-          <option value="LT">小于</option>
-          <option value="LTE">小于等于</option>
-        </select>
-        <input v-model.number="draft.threshold" class="field" type="number" step="0.01" />
-      </div>
+        <div class="form-field">
+          <label class="field-label" for="comparator">比较</label>
+          <div class="threshold-row">
+            <select id="comparator" v-model="draft.comparator" class="select-field">
+              <option value="GT">大于</option>
+              <option value="GTE">大于等于</option>
+              <option value="LT">小于</option>
+              <option value="LTE">小于等于</option>
+            </select>
+            <input v-model.number="draft.threshold" class="field num" type="number" step="0.01" />
+          </div>
+        </div>
 
-      <label class="field-label" for="combinator">条件连接符（整条规则统一）</label>
-      <select id="combinator" v-model="draft.combinator" class="select-field">
-        <option value="AND">AND（每点所有条件都满足）</option>
-        <option value="OR">OR（每点至少一个条件满足）</option>
-      </select>
+        <div class="form-field">
+          <label class="field-label" for="combinator">条件连接符（整条规则统一）</label>
+          <select id="combinator" v-model="draft.combinator" class="select-field">
+            <option value="AND">AND（每点所有条件都满足）</option>
+            <option value="OR">OR（每点至少一个条件满足）</option>
+          </select>
+        </div>
 
-      <label class="field-label" for="window">连续点数 X（整条规则共用）</label>
-      <input id="window" v-model.number="draft.windowPoints" class="field" type="number" min="1" max="1440" />
+        <div class="form-field">
+          <label class="field-label" for="window">连续点数 X（整条规则共用）</label>
+          <input id="window" v-model.number="draft.windowPoints" class="field num" type="number" min="1" max="1440" />
+        </div>
 
-      <label class="field-label" for="channels">通知通道</label>
-      <div class="channel-row">
-        <label v-for="channel in channelOptions" :key="channel.value" class="channel-item">
-          <input
-            type="checkbox"
-            :value="channel.value"
-            :checked="draft.channels.includes(channel.value)"
-            :disabled="!channel.available"
-            @change="toggleChannel(channel.value)"
-          />
-          <span :class="{ disabled: !channel.available }">{{ channel.label }}</span>
-          <span v-if="!channel.available" class="field-note">未配置</span>
-        </label>
+        <div class="form-field is-full">
+          <label class="field-label" for="channels">通知通道</label>
+          <div id="channels" class="channel-row">
+            <label v-for="channel in channelOptions" :key="channel.value" class="channel-item">
+              <input
+                type="checkbox"
+                :value="channel.value"
+                :checked="draft.channels.includes(channel.value)"
+                :disabled="!channel.available"
+                @change="toggleChannel(channel.value)"
+              />
+              <span :class="{ disabled: !channel.available }">{{ channel.label }}</span>
+              <span v-if="!channel.available" class="status">未配置</span>
+            </label>
+          </div>
+        </div>
       </div>
 
       <div class="alert-actions">
@@ -71,14 +89,16 @@
         <button class="btn btn-primary" type="button" @click="save">保存（保存后为关闭）</button>
       </div>
 
-      <p v-if="message" class="field-note" role="status">{{ message }}</p>
+      <p v-if="message" class="form-success" role="status">{{ message }}</p>
       <p v-if="error" class="form-error" role="alert">{{ error }}</p>
     </div>
 
     <section v-if="previewResult" class="preview-panel" :class="previewClass">
       <header class="panel-head">
         <h3>预告警</h3>
-        <span class="status">{{ previewLabel }}</span>
+        <span class="status" :class="previewResult.result === 'TRIGGER' ? 'danger' : previewResult.result === 'INSUFFICIENT_DATA' ? 'warn' : 'success'">
+          {{ previewLabel }}
+        </span>
       </header>
       <ul class="preview-points">
         <li v-for="point in previewResult.points" :key="point.minute">
@@ -104,7 +124,7 @@
       </thead>
       <tbody>
         <tr v-for="rule in rules" :key="rule.id">
-          <td class="strong">
+          <td class="strong mono">
             {{ rule.name }}
             <span v-if="rule.invalid" class="status danger">目标已失效（保留配置）</span>
           </td>
@@ -115,9 +135,9 @@
             <span class="status" :class="rule.enabled ? 'success' : ''">{{ rule.enabled ? "已启用" : "已关闭" }}</span>
           </td>
           <td class="actions">
-            <button v-if="!rule.enabled" class="btn btn-ghost" type="button" @click="enable(rule.id)">启用</button>
-            <button v-else class="btn btn-ghost" type="button" @click="disable(rule.id)">关闭</button>
-            <button class="btn btn-ghost" type="button" @click="remove(rule.id)">删除</button>
+            <button v-if="!rule.enabled" class="btn btn-ghost btn-sm" type="button" @click="enable(rule.id)">启用</button>
+            <button v-else class="btn btn-ghost btn-sm" type="button" @click="disable(rule.id)">关闭</button>
+            <button class="btn btn-ghost btn-sm" type="button" @click="remove(rule.id)">删除</button>
           </td>
         </tr>
         <tr v-if="!rules.length">

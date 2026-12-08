@@ -24,10 +24,13 @@
 | `.proto` 位置 | `proto/`（仓库根，非 Maven 模块，无 `pom.xml`、无工件） |
 | `backend` | `protobuf-maven-plugin` 的 `protoSourceRoot` 指向 `${project.basedir}/../proto`，本模块内生成 |
 | `client-java` | 同上，指向同一份 `.proto`，本模块内生成 |
+| `client-java-spring` | 不生成协议类，直接依赖 `neocat-client-java` 的生成物 |
 | 协议类的 Java 包 | 两端均为 `com.neocat.protocol.ingest.v1`（同一 `java_package`） |
 | 服务端框架注解 | 仅存在于 `backend` 的 `com/neocat/protocol/ingest/v1/package-info.java` |
 
 **为什么不设协议模块**：参照 `dianping/cat` —— CAT 的客户端 `lib/java` 自带一套消息模型，**不依赖** `cat-core`，客户端是零框架依赖的独立工件。若把协议抽成独立模块并让 SDK 依赖它，协议产物就会连带服务端关注点（本项目中曾出现 `spring-modulith-api` 混入协议 artifact）。
+
+同理，Spring 接入代码**不放进 `client-java`**，而是独立的可选模块 `client-java-spring`（§8.3）：核心 SDK 的类路径上依旧不存在 `org/springframework`，`NeoCatSdkSpec` 里那条「SDK 类路径无 Spring」的断言继续成立。Spring 与 Servlet 依赖在该模块中为 `provided`，不会向业务传递框架版本。
 
 **为什么不「两端各存一份」**：CAT 的契约是文本/二进制线格式，漂移只能人工比对；而 Protobuf 的字段号一旦两侧不一致，**不报错、静默解析错位**，数据整体错乱。因此保留**单一 `.proto` 源文件**，两端各自从它生成。
 
@@ -288,47 +291,163 @@ curl -sS -X POST http://localhost:8080/api/v1/ingest \
 
 ### 8.2 client-java（SDK）
 
+所有记录入口均为静态方法，一个 JVM（同一 SDK 类加载器）只维护一个客户端。
+SDK 首次调用记录或观测 API 时主动读取配置，无需创建/注入 `NeoCat` 对象。
+推荐部署配置如下；JVM `-D` 参数优先于对应环境变量，空白值回退下一来源：
+
+| JVM 参数 | 环境变量 | 默认值 |
+|---|---|---|
+| `neocat.endpoint` | `NEOCAT_ENDPOINT` | 必填；缺失时 no-op |
+| `neocat.service.name` | `NEOCAT_SERVICE_NAME` | 必填；缺失时 no-op |
+| `neocat.instance.id` | `NEOCAT_INSTANCE_ID` | 本机 IP；无法解析时 `unknown` |
+| `neocat.token` | `NEOCAT_TOKEN` | 空 |
+| `neocat.queue.capacity` | `NEOCAT_QUEUE_CAPACITY` | `10000` |
+| `neocat.batch.size` | `NEOCAT_BATCH_SIZE` | `100` |
+| `neocat.flush.interval.millis` | `NEOCAT_FLUSH_INTERVAL_MILLIS` | `1000` |
+| `neocat.send.timeout.millis` | `NEOCAT_SEND_TIMEOUT_MILLIS` | `3000` |
+
+```bash
+export NEOCAT_ENDPOINT=http://neocat.internal:8080/api/v1/ingest
+export NEOCAT_SERVICE_NAME=neocat
+export NEOCAT_INSTANCE_ID=node-1
+# 或 java -Dneocat.endpoint=http://neocat.internal:8080/api/v1/ingest \
+#         -Dneocat.service.name=neocat -Dneocat.instance.id=node-1 -jar application.jar
+```
+
+缺少必需配置、地址非法或配置读取失败时，仅输出一次不含凭据的警告并降级为 no-op，
+不创建发送线程，不因每次打点反复尝试初始化。非法/非正数/溢出的数值参数回退默认值。
+降级状态下 `newTransaction()` / `newRemoteCall()` 仍返回可安全完成的句柄。
+`shutdown()` 不触发懒初始化，重复调用无效，后续打点不会自动重建客户端。
+需要显式重新读取配置时可调用 `NeoCat.init()`；这是受控重初始化，不是环境热更新。
+
+以下显式配置仅为可选方式；环境变量已配置时可删除 `ClientConfig` 与 `NeoCat.init(config)`，
+直接调用同样的静态记录方法：
+
 ```java
 ClientConfig config = ClientConfig.builder()
         .endpoint("http://neocat.internal:8080/api/v1/ingest")
         .serviceName("order")
-        .instanceId(localIp())
+        .instanceId(System.getenv().getOrDefault("HOSTNAME", "unknown"))
         .queueCapacity(10_000)
         .batchSize(100)
         .flushIntervalMillis(1000)
-        .token(System.getenv("NC_TOKEN"))
+        .token(System.getenv("NEOCAT_TOKEN"))
         .build();
 
-NeoCat cat = NeoCat.create(config);
+NeoCat.init(config);                     // 内置 JDK HttpClient 发送器
 
-Transaction tx = cat.newTransaction("URL", "POST /orders");
+Transaction tx = NeoCat.newTransaction("URL", "POST /orders");
 try {
     // 业务逻辑
     tx.setStatus(Transaction.SUCCESS);
 } catch (Exception e) {
-    tx.setStatus(Transaction.FAILURE);
-    tx.setException(e);                 // → exception_name / message / stack
+    tx.setStatus(e);                    // → status=ERROR + exception_name / message / stack
 } finally {
     tx.complete();                      // duration 自动测量
 }
 
-cat.logEvent("business", "order-created", Event.SUCCESS);
-cat.logMetric("order.amount", 128.5, Map.of("city", "上海", "channel", "app"));
-cat.logJvmHeartbeat();                  // 显式 MXBean 采样；不启动后台定时器
-cat.newRemoteCall("pay", "RPC", "POST /pay");   // → 依赖边
-cat.shutdown();                         // 尽力 flush，超时不阻塞退出
+NeoCat.logEvent("business", "order-created", Event.SUCCESS);
+NeoCat.logMetric("order.amount", 128.5, Map.of("city", "上海", "channel", "app"));
+NeoCat.logJvmHeartbeat();                // 显式 MXBean 采样；不启动后台定时器
+RemoteCallHandle call = NeoCat.newRemoteCall("neocat-peer", "RPC", "GET /api/services");
+// ... 执行调用后设置状态，再完成记录
+call.complete();                         // → 依赖边
+NeoCat.shutdown();                       // 尽力 flush，上限取 sendTimeoutMillis
 ```
 
+`setStatus(e)` 与 `setStatus(Transaction.FAILURE)` + `setException(e)` 等价，供示例直接使用；
+传 `null` 不改变状态（避免把成功的调用记成失败）。
+
 SDK 契约（一期）：
+
+采集期按 CAT 的 Context / MessageTree / Transaction 职责划分：线程绑定 `TraceContext`，
+由它维护事务栈与当前树，并通过 `start/add/end` 挂接、回退和投递；`LocalMessageTree`
+只保存元信息与根消息，`Transaction` 保存自身状态、耗时、子消息和所属 Context。
+Event/Metric/Heartbeat 作为原子消息挂到栈顶；无事务时独立成树。
+采集期不保存 Protobuf Builder 或平铺协议节点列表，仅在投递时非递归展开普通消息树，
+生成兼容的 `nodes + parent_node_id`。根完成后重置树并复用 Context；clear/detach 移除线程绑定。
+迟到句柄通知原 Context，但不允许回退其后续新树的栈；显式 detach 后可在异步回调结束原事务，
+不隐式将工作线程打点加入原树。
 
 | 项 | 要求 |
 |---|---|
 | 发送失败 | **不抛业务异常**，本地丢弃并计数 |
-| 队列满 | 丢弃，`cat.dropped()` 可观测 |
+| 队列满 | 丢弃，`NeoCat.dropped()` 可观测 |
 | 刷新线程 | 单守护线程，批次 + 定时双触发 |
 | 幂等 | `message_id` 由 SDK 生成（`service-instance-uuid`） |
-| Trace 关联 | 业务需传入上游 `rootMessageId` / `parentMessageId`，SDK 提供 `cat.attachTrace(root, parent)` |
-| 停机 | `shutdown(timeout)` 尽力发送，超时放弃 |
+| Trace 关联 | 业务需传入上游 `rootMessageId` / `parentMessageId`，SDK 提供 `NeoCat.attachTrace(root, parent)` |
+| 停机 | `shutdown(timeout)` 尽力发送，超时放弃；无参版本用 `sendTimeoutMillis` 作上限 |
+| 传输 | `HttpMessageSender`（JDK `HttpClient`）：`POST` + `application/x-protobuf`，令牌走 `X-NC-Token`，非 2xx / 网络失败抛异常由 SDK 吞掉；**不重试** |
+
+`NeoCat.init(config, sender)` 供自定义传输使用；另有显式覆盖 service/instance 的重载。
+`ClientConfig` 是不可变配置类（Lombok `@Builder` 构建），初始化时取一次性快照，
+初始化后运行参数不再变化；要换参数只能重新 `NeoCat.init()`。
+显式传入无效配置会拒绝初始化并保留原客户端。
+重初始化会尽力 flush 并关闭旧客户端；旧 Transaction/RemoteCall 句柄仍绑定旧客户端，
+不能在完成时泄漏到新客户端。记录句柄上的 `setStatus()` / `complete()` 仍是实例方法，
+与 Cat 相同：静态的是 SDK 入口，不是每条记录自身的状态。
+
+Trace 通过线程局部变量保存，`NeoCat.attachTrace(root, parent)` 只影响当前线程；
+在线程池中必须在 `finally` 调用 `NeoCat.clearTrace()`；它同时丢弃当前线程未完成的本地树并计数，避免污染后续请求。
+采用 CAT 风格的本地范围栈：顶层 Transaction 开始一棵树，子 Transaction/Event/RemoteCall/Metric/Heartbeat
+挂到当前范围，子事务结束不发送，顶层结束后整树入队。`nodes` 是全部层级的平铺列表，父子关系用已有
+`parent_node_id` 表示。没有活动事务时，Event 等仍独立成单节点树。创建时间为节点 timestamp，耗时用单调时间测量。
+
+父事务耗时包含子事务耗时，报表分别统计每个节点，不扣减或重复递归计数。父事务先结束时回退栈，未完成后代标记
+`INCOMPLETE`；迟到或重复 complete 不影响新树。Trace payload 与 HTTP span 的可空 `parentNodeId` 保留层级。
+旧的无父节点数据仍按平铺方式读取。根事务创建前调用 `attachTrace(root, parent)`，根创建后不会改写其上游关系。
+
+不自动跨线程传播本地范围。Servlet 异步移交用 `NeoCat.detachTrace()` 解绑原线程但保留句柄所持有的树，
+后续完成回调可结束原树；任意异步业务线程打点不会隐式加入原树。节点数默认上限 2000，可用
+`neocat.max.nodes.per.tree` / `NEOCAT_MAX_NODES_PER_TREE` 或 Builder 的 `maxNodesPerTree()` 调整；
+超限整树丢弃计数，不借用 CAT 截断续树协议。详细源码依据与边界见
+[嵌套 MessageTree 设计](../superpowers/specs/2026-10-28-nested-message-tree-design.md)。
+
+### 8.3 client-java-spring（Spring 接入，可选）
+
+SDK 核心保持零框架依赖；Spring 应用另引 `neocat-client-java-spring`，它只放粘合代码，
+Spring 与 Servlet 依赖都是 `provided`，由使用方容器提供。
+
+SDK 直接读取上节的环境变量或 JVM 参数，不使用 `neocat.sdk.*`，不创建 `NeoCat` Bean，
+也不从 `spring.application.name` 推断服务名。Spring 配置仅用于 Web 拦截规则：
+
+```properties
+neocat.web.exclude-patterns=/actuator/**,/error,/favicon.ico
+```
+
+```java
+// 业务代码里什么都不用写：请求进来即产生 URL Transaction
+```
+
+| 自动装配 | 条件 | 作用 |
+|---|---|---|
+| `NeoCatSdkConfiguration` | Spring 应用启动 | 注册 JVM 关闭钩子，调用静态 `NeoCat.shutdown()` |
+| `NeoCatWebConfiguration` | Servlet Web 应用，`neocat.web.enabled=true`（默认） | 注册直接调用静态 `NeoCat` API 的 `NeoCatWebInterceptor` |
+
+拦截器与手写打点的等价关系：
+
+```java
+Transaction t = NeoCat.newTransaction("URL", name); // preHandle
+try {
+    return handler.handle(request, response);      // 后续拦截器 + 控制器
+} catch (Exception e) {
+    t.setStatus(e);                                // afterCompletion 的 ex
+} finally {
+    t.complete();                                  // afterCompletion 末行
+}
+```
+
+约束：
+
+- **白名单两层**：路径级 `neocat.web.exclude-patterns` 由 MVC 匹配，那条路径根本不进拦截器；
+  请求级 `neocat.web.exclude-headers`（默认 `X-NeoCat-Skip`）供业务给单条请求打「不观测」标记。
+- **只记一次**：只在 `REQUEST` 分发上建 Transaction；异步与错误页转发沿用同一实例。
+- **不改结果**：拦截器不改写响应、不吞业务异常；记录自身的异常一律吞掉。
+- **失败判定**：异常冒泡到 MVC 时按异常；异常已被 `@ExceptionHandler` 消化时按响应码 ≥ 400。
+- **名字不含查询串**：查询串可能带令牌，也会把同一端点拆成多个统计名。
+- **Trace 清理**：完成回调与异步移交时清理当前线程的 Trace；不自行引入未约定的 Trace 请求头。
+- **关闭钩子**：JVM 退出或 Spring 上下文销毁时尽力 flush；上下文销毁时移除自身 JVM 钩子，避免重复注册泄漏。
+- 业务需要补充子节点时，用 `NeoCatWebInterceptor.currentTransaction(request)` 取当前记录。
 
 ## 9. 上报侧验收（对应 PRD 02 §11）
 

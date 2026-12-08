@@ -2,26 +2,37 @@
   <div class="login-page">
     <form class="login-panel" :aria-busy="busy" @submit.prevent="submit">
       <header class="login-head">
-        <h1>首次开通 NeoCat</h1>
+        <div class="login-brand-row">
+          <span class="brand-mark" aria-hidden="true"><span /><span /><span /><span /></span>
+          <h1>首次开通 NeoCat</h1>
+        </div>
         <p class="login-sub">设置平台时区和第一个超级管理员账号</p>
       </header>
 
-      <label class="field-label" for="timezone">平台时区</label>
-      <select id="timezone" v-model="timezone" class="field" required :disabled="busy" aria-describedby="timezone-help">
-        <option v-for="zone in timezones" :key="zone" :value="zone">{{ zone }}</option>
-      </select>
-      <p id="timezone-help" class="login-sub">时区一旦初始化，一期不可修改。所有报表和告警使用此时区。</p>
+      <div class="login-field">
+        <label class="field-label" for="timezone">平台时区</label>
+        <select id="timezone" v-model="timezone" class="select-field" required :disabled="busy" aria-describedby="timezone-help">
+          <option v-for="zone in timezones" :key="zone" :value="zone">{{ zone }}</option>
+        </select>
+        <p id="timezone-help" class="login-sub">时区一旦初始化，一期不可修改。所有报表和告警使用此时区。</p>
+      </div>
 
-      <label class="field-label" for="admin-account">超级管理员账号</label>
-      <input id="admin-account" v-model="adminUsername" class="field" autocomplete="username" required :disabled="busy" />
+      <div class="login-field">
+        <label class="field-label" for="admin-account">超级管理员账号</label>
+        <input id="admin-account" v-model="adminUsername" class="field" autocomplete="username" required :disabled="busy" />
+      </div>
 
-      <label class="field-label" for="admin-password">初始密码（至少 8 位）</label>
-      <PasswordField id="admin-password" v-model="adminPassword" autocomplete="new-password"
-        minlength="8" required :disabled="busy" />
+      <div class="login-field">
+        <label class="field-label" for="admin-password">初始密码（至少 8 位）</label>
+        <PasswordField id="admin-password" v-model="adminPassword" autocomplete="new-password"
+          minlength="8" required :disabled="busy" />
+      </div>
 
-      <label class="field-label" for="confirm-password">确认初始密码</label>
-      <PasswordField id="confirm-password" v-model="confirmPassword" autocomplete="new-password"
-        minlength="8" required :disabled="busy" />
+      <div class="login-field">
+        <label class="field-label" for="confirm-password">确认初始密码</label>
+        <PasswordField id="confirm-password" v-model="confirmPassword" autocomplete="new-password"
+          minlength="8" required :disabled="busy" />
+      </div>
 
       <p v-if="error" class="form-error" role="alert">{{ error }}</p>
       <button class="btn btn-primary login-submit" type="submit" :disabled="busy">

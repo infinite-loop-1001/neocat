@@ -69,6 +69,8 @@ public class JsonTreePayloadCodec implements TreePayloadCodec {
         map.put("durationMs", node.getDurationMs());
         map.put("detail", node.getDetail());
         map.put("tags", node.getTags());
+        map.put("parentNodeId", node.getParentNodeId());
+        map.put("downstreamService", node.getDownstreamService());
         return map;
     }
     @SuppressWarnings("unchecked")
@@ -84,7 +86,12 @@ public class JsonTreePayloadCodec implements TreePayloadCodec {
                 str(map.get("detail")),
                 map.get("tags") instanceof Map<?, ?> tags
                         ? (Map<String, String>) tags
-                        : Maps.newHashMap());
+                        : Maps.newHashMap(),
+                nullableStr(map.get("parentNodeId")), nullableStr(map.get("downstreamService")));
+    }
+
+    private static String nullableStr(Object value) {
+        return Objects.isNull(value) ? null : String.valueOf(value);
     }
     private static String str(Object value) {
         return Objects.isNull(value) ? "" : String.valueOf(value);

@@ -27,7 +27,7 @@
             <tr v-for="row in downstream" :key="row.peer">
               <td class="mono strong">{{ row.peer }}</td>
               <td class="num">{{ row.calls }}</td>
-              <td class="num">{{ (row.failureRate * 100).toFixed(2) }}%</td>
+              <td class="num" :class="row.failureRate > 0 ? 'num-danger' : 'num-zero'">{{ (row.failureRate * 100).toFixed(2) }}%</td>
               <td class="num">{{ row.avg.toFixed(1) }}</td>
               <td class="num">{{ row.tp99 }}</td>
             </tr>
@@ -54,7 +54,7 @@
             <tr v-for="row in upstream" :key="row.peer">
               <td class="mono strong">{{ row.peer }}</td>
               <td class="num">{{ row.calls }}</td>
-              <td class="num">{{ (row.failureRate * 100).toFixed(2) }}%</td>
+              <td class="num" :class="row.failureRate > 0 ? 'num-danger' : 'num-zero'">{{ (row.failureRate * 100).toFixed(2) }}%</td>
               <td class="num">{{ row.avg.toFixed(1) }}</td>
               <td class="num">{{ row.tp99 }}</td>
             </tr>

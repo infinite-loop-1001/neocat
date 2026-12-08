@@ -14,21 +14,31 @@
 
       <div class="app-context">
         <span class="app-context-label">当前服务</span>
-        <strong>{{ service || "未选择" }}</strong>
-        <span class="num">tz {{ timezone }}</span>
+        <span class="context-service">{{ service || "未选择" }}</span>
+        <span v-if="timezone" class="context-tz">TZ {{ timezone }}</span>
       </div>
 
       <div class="masthead-actions">
         <div v-if="isAdmin" class="admin-pop">
-          <button class="icon-button" type="button" aria-label="管理" @click="adminOpen = !adminOpen">⚙</button>
+          <button class="icon-button" type="button" aria-label="管理" title="系统管理" @click="adminOpen = !adminOpen">
+            <svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true">
+              <circle cx="8" cy="8" r="2.4" />
+              <path d="M8 1.6v1.6M8 12.8v1.6M1.6 8h1.6M12.8 8h1.6M3.5 3.5l1.1 1.1M11.4 11.4l1.1 1.1M12.5 3.5l-1.1 1.1M4.6 11.4l-1.1 1.1" />
+            </svg>
+          </button>
           <div v-if="adminOpen" class="admin-menu" @click="adminOpen = false">
             <router-link to="/admin/users">账号管理</router-link>
             <router-link to="/admin/orgs">组织树</router-link>
             <router-link to="/admin/platform">平台配置</router-link>
           </div>
         </div>
-        <span class="app-context-label user-label">{{ me }}</span>
-        <button class="icon-button" type="button" aria-label="退出" @click="logout">⎋</button>
+        <span class="user-label">{{ me }}</span>
+        <button class="icon-button" type="button" aria-label="退出" title="退出登录" @click="logout">
+          <svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true">
+            <path d="M6.5 2.5H3.5v11h3" />
+            <path d="M10.5 5l3 3-3 3M13.5 8h-7" />
+          </svg>
+        </button>
       </div>
     </header>
 
@@ -43,12 +53,42 @@
             :class="{ 'is-active': kind === domain.kind }"
             :to="domainPath(domain.kind)"
           >
-            <span>{{ domain.label }}</span>
+            <span class="rail-link-label">
+              <svg v-if="domain.kind === 'TRANSACTION'" class="rail-icon" viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true">
+                <path d="M2.5 5.5h11M10.5 2.5l3 3-3 3M13.5 10.5h-11M5.5 7.5l-3 3 3 3" />
+              </svg>
+              <svg v-else-if="domain.kind === 'EVENT'" class="rail-icon" viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true">
+                <path d="M9 1.8L3.5 9h4.3L7 14.2 12.5 7H8.2L9 1.8z" />
+              </svg>
+              <svg v-else-if="domain.kind === 'PROBLEM'" class="rail-icon" viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true">
+                <path d="M8 2.2L14 13H2L8 2.2zM8 6.2v3.3M8 11.2v.6" />
+              </svg>
+              <svg v-else-if="domain.kind === 'HEARTBEAT'" class="rail-icon" viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true">
+                <path d="M1.5 8.5h3l1.6-4.2 2.4 7.4 1.8-4.5 1.2 1.3h3" />
+              </svg>
+              <svg v-else-if="domain.kind === 'METRIC'" class="rail-icon" viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true">
+                <path d="M2.5 13.5V2.5M2.5 13.5h11M5.5 10.5V7.5M8.5 10.5V4.5M11.5 10.5V6.5" />
+              </svg>
+              <svg v-else class="rail-icon" viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true">
+                <rect x="2" y="2.5" width="4" height="4" />
+                <rect x="10" y="2.5" width="4" height="4" />
+                <rect x="6" y="9.5" width="4" height="4" />
+                <path d="M6 4.5h4M4 6.5v1.5h4v1.5M12 6.5v1.5H8" />
+              </svg>
+              <span>{{ domain.label }}</span>
+            </span>
           </router-link>
         </div>
 
-        <p class="side-title" style="margin-top: var(--space-6)">SERVICE</p>
-        <input v-model="q" class="field app-search" placeholder="搜索服务" />
+        <hr class="side-divider" />
+
+        <div class="side-section-head">
+          <p class="side-title">SERVICES</p>
+          <span class="side-count">{{ services.length }}</span>
+        </div>
+        <div class="rail-search">
+          <input v-model="q" class="field app-search" placeholder="搜索服务" aria-label="搜索服务" />
+        </div>
         <div class="rail-apps">
           <router-link
             v-for="s in filteredServices"
@@ -57,8 +97,8 @@
             :class="{ 'is-active': s.name === service }"
             :to="`/svc/${s.name}/${kind.toLowerCase()}`"
           >
-            <span>{{ s.name }}</span>
-            <span class="num">{{ s.instances.length }}</span>
+            <span class="rail-link-label mono">{{ s.name }}</span>
+            <span class="rail-count">{{ s.instances.length }}</span>
           </router-link>
         </div>
       </aside>

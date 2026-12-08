@@ -8,7 +8,7 @@
  */
 @ApplicationModule(
         displayName = "Analysis",
-        allowedDependencies = {"common", "common :: error", "common :: config", "common :: time", "common :: queue", "ingest :: tree", "ingest :: config", "platform :: platform", "platform :: internal"})
+        allowedDependencies = {"common", "common :: error", "common :: config", "common :: time", "common :: queue", "ingest :: tree", "ingest :: config", "platform :: platform", "platform :: internal", "trace :: trace"})
 package com.neocat.analysis;
 
 import org.springframework.modulith.ApplicationModule;

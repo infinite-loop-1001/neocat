@@ -234,7 +234,7 @@ class HttpDtoContractSpec extends Specification {
         def assembly = new AssemblyResult(root, false, false)
 
         expect:
-        json.readTree(json.writeValueAsString(TraceConvert.response('m', assembly))) ==
+        json.readTree(json.writeValueAsString(Mappers.getMapper(TraceConvert).response('m', assembly))) ==
                 json.readTree('''{"messageId":"m","expired":false,"missingNodes":0,"expiredNodes":0,"children":[
                     {"messageId":"m","service":"s","instance":"i","availability":"PRESENT","reason":null,
                      "treeTimestamp":123,"spans":[],"children":[]}]}''')

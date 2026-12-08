@@ -74,10 +74,11 @@ public class TraceAssembler {
         for (TraceTree tree : inTrace) {
             TraceTreeNode parent = byMessageId.get(tree.getMessageId());
             for (TraceNode span : parent.spans()) {
-                if (!Objects.equals("CALL", span.getCategory())) {
+                if (!Objects.equals("REMOTE_CALL", span.getKind()) && !Objects.equals("CALL", span.getCategory())) {
                     continue;
                 }
-                String downstreamService = span.getName();
+                String downstreamService = Objects.isNull(span.getDownstreamService())
+                        ? span.getName() : span.getDownstreamService();
                 if (Objects.isNull(downstreamService) || downstreamService.isBlank()) {
                     continue;
                 }

@@ -6,35 +6,67 @@
     </header>
 
     <div class="platform-grid">
-      <label class="field-label">平台时区</label>
-      <input class="field" :value="platform.timezone" readonly />
-      <p class="field-note">
-        平台时区在初始化时设定，一期运行中不允许修改；所有自然周期、环比与告警分钟点共用该时区。
-      </p>
+      <div class="platform-section">
+        <div class="form-field">
+          <label class="field-label">平台时区</label>
+          <input class="field" :value="platform.timezone" readonly />
+          <p class="field-note">
+            平台时区在初始化时设定，一期运行中不允许修改；所有自然周期、环比与告警分钟点共用该时区。
+          </p>
+        </div>
 
-      <label class="field-label" for="slowUrl">慢 URL 阈值（ms）</label>
-      <input id="slowUrl" v-model.number="platform.slow.url" class="field" type="number" />
+        <div class="form-grid-2">
+          <div class="form-field">
+            <label class="field-label" for="slowUrl">慢 URL 阈值</label>
+            <div class="input-unit-wrap">
+              <input id="slowUrl" v-model.number="platform.slow.url" class="field num" type="number" />
+              <span class="input-unit-suffix">ms</span>
+            </div>
+          </div>
 
-      <label class="field-label" for="slowSql">慢 SQL 阈值（ms）</label>
-      <input id="slowSql" v-model.number="platform.slow.sql" class="field" type="number" />
+          <div class="form-field">
+            <label class="field-label" for="slowSql">慢 SQL 阈值</label>
+            <div class="input-unit-wrap">
+              <input id="slowSql" v-model.number="platform.slow.sql" class="field num" type="number" />
+              <span class="input-unit-suffix">ms</span>
+            </div>
+          </div>
 
-      <label class="field-label" for="slowCall">慢调用阈值（ms）</label>
-      <input id="slowCall" v-model.number="platform.slow.call" class="field" type="number" />
+          <div class="form-field">
+            <label class="field-label" for="slowCall">慢调用阈值</label>
+            <div class="input-unit-wrap">
+              <input id="slowCall" v-model.number="platform.slow.call" class="field num" type="number" />
+              <span class="input-unit-suffix">ms</span>
+            </div>
+          </div>
 
-      <label class="field-label" for="slowCache">慢缓存阈值（ms）</label>
-      <input id="slowCache" v-model.number="platform.slow.cache" class="field" type="number" />
+          <div class="form-field">
+            <label class="field-label" for="slowCache">慢缓存阈值</label>
+            <div class="input-unit-wrap">
+              <input id="slowCache" v-model.number="platform.slow.cache" class="field num" type="number" />
+              <span class="input-unit-suffix">ms</span>
+            </div>
+          </div>
+        </div>
 
-      <button class="btn btn-primary" type="button" @click="saveSlow">保存慢阈值</button>
-
-      <label class="field-label">通知通道</label>
-      <div class="channel-row">
-        <label class="channel-item"><input v-model="platform.channels.email" type="checkbox" /> 邮件</label>
-        <label class="channel-item"><input v-model="platform.channels.dingtalk" type="checkbox" /> 钉钉</label>
-        <label class="channel-item"><input v-model="platform.channels.feishu" type="checkbox" /> 飞书</label>
+        <div class="alert-actions">
+          <button class="btn btn-primary" type="button" @click="saveSlow">保存慢阈值</button>
+        </div>
       </div>
-      <button class="btn btn-primary" type="button" @click="saveChannels">保存通道配置</button>
 
-      <p v-if="message" class="field-note" role="status">{{ message }}</p>
+      <div class="platform-section">
+        <label class="field-label">通知通道</label>
+        <div class="channel-row">
+          <label class="channel-item"><input v-model="platform.channels.email" type="checkbox" /> 邮件</label>
+          <label class="channel-item"><input v-model="platform.channels.dingtalk" type="checkbox" /> 钉钉</label>
+          <label class="channel-item"><input v-model="platform.channels.feishu" type="checkbox" /> 飞书</label>
+        </div>
+        <div class="alert-actions">
+          <button class="btn btn-primary" type="button" @click="saveChannels">保存通道配置</button>
+        </div>
+      </div>
+
+      <p v-if="message" class="form-success" role="status">{{ message }}</p>
       <p v-if="error" class="form-error" role="alert">{{ error }}</p>
     </div>
 

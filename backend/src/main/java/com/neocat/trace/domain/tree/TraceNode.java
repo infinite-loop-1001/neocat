@@ -1,6 +1,7 @@
 package com.neocat.trace.domain.tree;
 
 import java.util.Map;
+
 import lombok.EqualsAndHashCode;
 import lombok.Getter;
 import lombok.ToString;
@@ -9,15 +10,10 @@ import org.springframework.modulith.NamedInterface;
 /**
  * 树内节点（用于 Trace 展示）。
  *
- * @param nodeId     树内唯一
- * @param kind       节点类型名（TRANSACTION / EVENT / …）
- * @param category   分类（URL / SQL / …）
- * @param name       名称
- * @param status     状态；"0" 为成功
- * @param timestamp  事件时间（epoch millis）
- * @param durationMs 耗时
- * @param detail     附加信息（异常消息、SQL 语句等）
- * @param tags       标签
+ * <p>nodeId 在树内唯一；parentNodeId 仅指向同一 MessageTree 内的父节点。
+ * timestamp 是节点创建时间（epoch millis），durationMs 是包含子调用的总耗时。
+ * kind 为协议节点类型名（TRANSACTION / EVENT / …），status 为 "0" 时成功。
+ * detail 与 tags 保留附加展示信息，downstreamService 用于定位远程调用目标。
  */
 @NamedInterface("trace")
 @Getter
@@ -42,7 +38,17 @@ public class TraceNode {
 
     private final Map<String, String> tags;
 
+    private final String parentNodeId;
+
+    private final String downstreamService;
+
     public TraceNode(String nodeId, String kind, String category, String name, String status, long timestamp, long durationMs, String detail, Map<String, String> tags) {
+        this(nodeId, kind, category, name, status, timestamp, durationMs, detail, tags, null, null);
+    }
+
+    @Default
+    public TraceNode(String nodeId, String kind, String category, String name, String status, long timestamp,
+                     long durationMs, String detail, Map<String, String> tags, String parentNodeId, String downstreamService) {
         this.nodeId = nodeId;
         this.kind = kind;
         this.category = category;
@@ -52,6 +58,14 @@ public class TraceNode {
         this.durationMs = durationMs;
         this.detail = detail;
         this.tags = tags;
+        this.parentNodeId = parentNodeId;
+        this.downstreamService = downstreamService;
+    }
+
+    /**
+     * 仅供 MapStruct 选择完整构造器，旧的无层级构造器继续兼容历史调用方。
+     */
+    private @interface Default {
     }
 
 }

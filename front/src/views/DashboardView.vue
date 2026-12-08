@@ -38,8 +38,8 @@
             <td class="strong">{{ board.name }}</td>
             <td class="num">{{ countOf(board.id) }}</td>
             <td class="actions">
-              <router-link class="btn btn-ghost" :to="`/dashboards/${board.id}`">编辑卡片</router-link>
-              <button class="btn btn-ghost" type="button" @click="remove(board.id)">删除</button>
+              <router-link class="btn btn-ghost btn-sm" :to="`/dashboards/${board.id}`">编辑卡片</router-link>
+              <button class="btn btn-ghost btn-sm" type="button" @click="remove(board.id)">删除</button>
             </td>
           </tr>
           <tr v-if="!boards.length">

@@ -7,7 +7,7 @@
 | 层 | 选型 | 版本 | 说明 |
 |---|---|---|---|
 | 语言 | Java | JDK 17 | 硬约束 |
-| 构建 | Maven | 3.9+ | 多模块反应堆：`backend` + `client-java`；上报协议源在仓库根 `proto/`（非模块，见 04 §1.1） |
+| 构建 | Maven | 3.9+ | 多模块反应堆：`backend` + `client-java`（可选 `client-java-spring`）；上报协议源在仓库根 `proto/`（非模块，见 04 §1.1） |
 | 框架 | Spring Boot | 3.3.x | 硬约束 |
 | 模块化 | Spring Modulith | 1.2.x | 包即模块，`@ApplicationModule` 声明 allowedDependencies；事件做松耦合 |
 | Web | Spring MVC（servlet） | — | 上报接口需快速失败、无响应式必要；`spring-boot-starter-web` |

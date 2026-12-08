@@ -54,6 +54,7 @@ public class PlatformController {
     @ApiResponse(responseCode = "200", description = "平台档案")
     @GetMapping
     public ResponseEntity<ProfileResponse> profile() {
+        // todo: 添加打点
         return ResponseEntity.ok(PlatformConvert.profile(platform.profile(), platform.channels()));
     }
 

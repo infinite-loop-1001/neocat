@@ -11,33 +11,48 @@
     </p>
 
     <div class="card-editor">
-      <label class="field-label" for="service">服务</label>
-      <select id="service" v-model="draft.service" class="select-field">
-        <option v-for="s in services" :key="s.name" :value="s.name">{{ s.name }}</option>
-      </select>
+      <div class="form-grid-2">
+        <div class="form-field">
+          <label class="field-label" for="service">服务</label>
+          <select id="service" v-model="draft.service" class="select-field">
+            <option v-for="s in services" :key="s.name" :value="s.name">{{ s.name }}</option>
+          </select>
+        </div>
 
-      <label class="field-label" for="type">指标对象</label>
-      <select id="type" v-model="draft.targetType" class="select-field">
-        <option value="URL">URL</option>
-        <option value="SQL">SQL</option>
-        <option value="CACHE">CACHE</option>
-      </select>
+        <div class="form-field">
+          <label class="field-label" for="type">指标对象</label>
+          <select id="type" v-model="draft.targetType" class="select-field">
+            <option value="URL">URL</option>
+            <option value="SQL">SQL</option>
+            <option value="CACHE">CACHE</option>
+          </select>
+        </div>
 
-      <input v-model="draft.targetName" class="field" placeholder="Name，例如 POST /orders" />
+        <div class="form-field">
+          <label class="field-label" for="target-name">名称（Name）</label>
+          <input id="target-name" v-model="draft.targetName" class="field mono" placeholder="Name，例如 POST /orders" />
+        </div>
 
-      <label class="field-label" for="formula">公式</label>
-      <input id="formula" v-model="draft.formula" class="field mono" placeholder="例如 failures / hits" />
+        <div class="form-field">
+          <label class="field-label" for="formula">公式</label>
+          <input id="formula" v-model="draft.formula" class="field mono" placeholder="例如 failures / hits" />
+        </div>
 
-      <label class="field-label" for="threshold">阈值线（视觉对照）</label>
-      <div class="threshold-row">
-        <select id="threshold" v-model="draft.thresholdDirection" class="select-field">
-          <option value="ABOVE">高于</option>
-          <option value="BELOW">低于</option>
-        </select>
-        <input v-model.number="draft.thresholdValue" class="field" type="number" step="0.01" />
+        <div class="form-field is-full">
+          <label class="field-label" for="threshold">阈值线（视觉对照）</label>
+          <div class="threshold-row">
+            <select id="threshold" v-model="draft.thresholdDirection" class="select-field">
+              <option value="ABOVE">高于</option>
+              <option value="BELOW">低于</option>
+            </select>
+            <input v-model.number="draft.thresholdValue" class="field num" type="number" step="0.01" />
+          </div>
+        </div>
       </div>
 
-      <button class="btn btn-primary" type="button" @click="save">保存卡片</button>
+      <div class="alert-actions">
+        <button class="btn btn-primary" type="button" @click="save">保存卡片</button>
+      </div>
       <p v-if="error" class="form-error" role="alert">{{ error }}</p>
     </div>
 
@@ -70,8 +85,8 @@
             {{ card.thresholdLines.length ? `${card.thresholdLines[0].direction} ${card.thresholdLines[0].value}` : "—" }}
           </td>
           <td class="actions">
-            <button class="btn btn-ghost" type="button" @click.stop="toAlert(card)">一键创建组织告警</button>
-            <button class="btn btn-ghost" type="button" @click.stop="remove(card.id)">删除</button>
+            <button class="btn btn-ghost btn-sm" type="button" @click.stop="toAlert(card)">一键创建组织告警</button>
+            <button class="btn btn-ghost btn-sm" type="button" @click.stop="remove(card.id)">删除</button>
           </td>
         </tr>
         <tr v-if="!cards.length">

@@ -37,12 +37,12 @@
           @click="open(row.type)"
           @keydown.enter="open(row.type)"
         >
-          <td class="strong">{{ row.type }}</td>
+          <td class="strong mono">{{ row.type }}</td>
           <td class="num">{{ row.total }}</td>
-          <td class="num">{{ row.failures }}</td>
-          <td class="num">{{ percent(row.failureRate) }}</td>
+          <td class="num" :class="row.failures > 0 ? 'num-danger' : 'num-zero'">{{ row.failures }}</td>
+          <td class="num" :class="row.failureRate > 0 ? 'num-danger' : 'num-zero'">{{ percent(row.failureRate) }}</td>
           <template v-if="showsDuration">
-            <td class="num">{{ row.min ?? "—" }}</td>
+            <td class="num" :class="row.min === 0 ? 'num-zero' : ''">{{ row.min ?? "—" }}</td>
             <td class="num">{{ row.max ?? "—" }}</td>
             <td class="num">{{ row.avg ?? "—" }}</td>
             <td class="num">{{ row.tp90 ?? "—" }}</td>

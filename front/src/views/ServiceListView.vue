@@ -29,10 +29,14 @@
           @click="open(s.name)"
           @keydown.enter="open(s.name)"
         >
-          <td class="strong">{{ s.name }}</td>
+          <td class="strong mono">{{ s.name }}</td>
           <td class="num">{{ s.instances.length }}</td>
-          <td class="mono muted">{{ s.instances.join("  ") }}</td>
-          <td><button class="btn btn-ghost" type="button" @click.stop="open(s.name)">查看报表</button></td>
+          <td>
+            <div class="instance-chips">
+              <span v-for="inst in s.instances" :key="inst" class="instance-chip">{{ inst }}</span>
+            </div>
+          </td>
+          <td class="actions"><button class="btn btn-ghost btn-sm" type="button" @click.stop="open(s.name)">查看报表</button></td>
         </tr>
         <tr v-if="!services.length">
           <td colspan="4" class="empty">当前范围内没有可查询的服务</td>

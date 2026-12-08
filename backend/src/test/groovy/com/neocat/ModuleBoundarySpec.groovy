@@ -93,7 +93,7 @@ class ModuleBoundarySpec extends Specification {
         expect: "platform / catalog / trace 不引用其他业务模块；organization 只通过 identity 具名接口校验账号"
         ["organization", "platform", "catalog", "trace"].each { name ->
             def deps = dependenciesOf(name)
-            def allowed = name == "organization" ? ["common", "identity"] as Set : ["common"] as Set
+            def allowed = (name == "organization" ? ["common", "identity"] : ["common"]) as Set
             assert deps.every { allowed.contains(it) }:
                     "$name 的依赖超出预期：$deps"
         }

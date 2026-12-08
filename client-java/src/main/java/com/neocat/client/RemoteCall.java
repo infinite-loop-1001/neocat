@@ -1,5 +1,7 @@
 package com.neocat.client;
 
+import java.util.concurrent.TimeUnit;
+
 /**
  * 跨服务调用记录（对应协议 REMOTE_CALL 节点）。对应 PRD 02 §2。
  */
@@ -23,7 +25,7 @@ public class RemoteCall {
         this.downstreamService = downstreamService;
         this.callType = callType;
         this.name = name;
-        this.start = System.currentTimeMillis();
+        this.start = System.nanoTime();
         this.status = Transaction.SUCCESS;
     }
 
@@ -36,7 +38,7 @@ public class RemoteCall {
             return;
         }
         completed = true;
-        duration = Math.max(0, System.currentTimeMillis() - start);
+        duration = Math.max(0, TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start));
     }
 
     public String getDownstreamService() {

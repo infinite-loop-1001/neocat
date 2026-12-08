@@ -93,7 +93,7 @@ const hasMergedOther = computed(() => points.value.some((point) => point.quality
 const emptyMessage = computed(() => hasMergedOther.value
   ? "当前条件的部分数据已合入 other，无法还原标签 count；保持缺口，不显示为 0。"
   : "当前条件下没有可展示的数据");
-const chartSeries = computed(() => [{ name: selectionCaption.value, points: points.value, color: "#315fcd" }]);
+const chartSeries = computed(() => [{ name: selectionCaption.value, points: points.value, color: "#2563eb" }]);
 const visibleLabels = computed(() => {
   const keyword = search.value.trim().toLowerCase();
   return labels.value.map((label) => ({ ...label, values: label.key.toLowerCase().includes(keyword)

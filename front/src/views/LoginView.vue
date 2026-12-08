@@ -2,18 +2,24 @@
   <div class="login-page">
     <form class="login-panel" @submit.prevent="submit">
       <header class="login-head">
-        <span class="brand-mark" aria-hidden="true"><span /><span /><span /><span /></span>
-        <h1>NeoCat</h1>
+        <div class="login-brand-row">
+          <span class="brand-mark" aria-hidden="true"><span /><span /><span /><span /></span>
+          <h1>NeoCat</h1>
+        </div>
         <p class="login-sub">应用监控平台</p>
       </header>
 
-      <p v-if="setupMessage" class="login-sub" role="status">{{ setupMessage }}</p>
+      <p v-if="setupMessage" class="form-success" role="status">{{ setupMessage }}</p>
 
-      <label class="field-label" for="username">用户名</label>
-      <input id="username" v-model="username" class="field" autocomplete="username" required />
+      <div class="login-field">
+        <label class="field-label" for="username">用户名</label>
+        <input id="username" v-model="username" class="field" autocomplete="username" required />
+      </div>
 
-      <label class="field-label" for="password">密码</label>
-      <PasswordField id="password" v-model="password" autocomplete="current-password" required />
+      <div class="login-field">
+        <label class="field-label" for="password">密码</label>
+        <PasswordField id="password" v-model="password" autocomplete="current-password" required />
+      </div>
 
       <p v-if="error" class="form-error" role="alert">{{ error }}</p>
 

@@ -24,7 +24,7 @@
       </thead>
       <tbody>
         <tr v-for="account in accounts" :key="account.userAccount">
-          <td class="strong">{{ account.userAccount }}</td>
+          <td class="strong mono">{{ account.userAccount }}</td>
           <td>
             <span class="status" :class="account.role === 'USER' ? '' : 'success'">{{ roleLabel(account.role) }}</span>
           </td>
@@ -33,19 +33,23 @@
               {{ account.status === "ENABLED" ? "启用" : "禁用" }}
             </span>
           </td>
-          <td>{{ account.mustChangePassword ? "需要" : "否" }}</td>
+          <td>
+            <span class="status" :class="account.mustChangePassword ? 'warn' : ''">
+              {{ account.mustChangePassword ? "需要" : "否" }}
+            </span>
+          </td>
           <td class="actions">
-            <button class="btn btn-ghost" type="button" @click="resetPassword(account.userAccount)">重置密码</button>
+            <button class="btn btn-ghost btn-sm" type="button" @click="resetPassword(account.userAccount)">重置密码</button>
             <button
               v-if="isSuperAdmin && account.role !== 'SUPER_ADMIN'"
-              class="btn btn-ghost"
+              class="btn btn-ghost btn-sm"
               type="button"
               @click="toggleRole(account)"
             >
               {{ account.role === "ADMIN" ? "取消管理员" : "授予管理员" }}
             </button>
             <button
-              class="btn btn-ghost"
+              class="btn btn-ghost btn-sm"
               type="button"
               :disabled="account.role === 'SUPER_ADMIN'"
               @click="toggleStatus(account)"

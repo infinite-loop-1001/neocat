@@ -5,6 +5,7 @@ import com.neocat.alert.config.AlertConfig
 import com.neocat.trace.config.TraceConfig
 
 import com.neocat.trace.api.http.TraceController
+import com.neocat.trace.api.http.convert.TraceConvert
 import com.neocat.trace.domain.tree.TraceAssembler
 import com.neocat.trace.domain.sample.SampleService
 import com.neocat.query.infra.port.SamplePort
@@ -87,7 +88,7 @@ class DynamicHttpConfigSpec extends Specification {
     def "已创建的 Trace HTTP 控制器每次读取当前留存期"() {
         given:
         def assembler = Mock(TraceAssembler)
-        def controller = new TraceController(assembler)
+        def controller = new TraceController(assembler, Mappers.getMapper(TraceConvert))
 
         when:
         controller.trace('one')

@@ -51,6 +51,8 @@ export interface Sample {
 
 export interface TraceSpan {
   nodeId: string;
+  /** 同一本地消息树内的父节点；旧数据未提供时按根节点展示。 */
+  parentNodeId?: string | null;
   kind: string;
   category: string;
   name: string;

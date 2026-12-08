@@ -1,39 +1,27 @@
 package com.neocat.client;
 
+import com.neocat.protocol.ingest.v1.Kind;
+
 /**
- * 供 Transaction 使用的返回句柄。
+ * 远程调用的返回句柄；与本地 Transaction 共用 Context 生命周期。
  */
 public final class RemoteCallHandle {
 
-    private final NeoCat cat;
+    private final Transaction transaction;
 
-    private final RemoteCall delegate;
-
-    private final String downstreamService;
-
-    private final String callType;
-
-    private final String name;
-
-    RemoteCallHandle(NeoCat cat, String downstreamService, String callType, String name) {
-        this.cat = cat;
-        this.downstreamService = downstreamService;
-        this.callType = callType;
-        this.name = name;
-        this.delegate = new RemoteCall(downstreamService, callType, name);
+    RemoteCallHandle(TraceContext context, String downstreamService, String callType, String name) {
+        this.transaction = new Transaction(context, Kind.REMOTE_CALL, callType, name, downstreamService);
     }
 
     public void setStatus(String status) {
-        delegate.setStatus(status);
+        transaction.setStatus(status);
     }
 
     public void complete() {
-        delegate.complete();
-        cat.enqueueRemoteCall(downstreamService, callType, name,
-                delegate.getStatus(), delegate.getDuration());
+        transaction.complete();
     }
 
     public long getDuration() {
-        return delegate.getDuration();
+        return transaction.getDuration();
     }
 }

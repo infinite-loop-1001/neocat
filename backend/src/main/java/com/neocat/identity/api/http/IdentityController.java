@@ -99,6 +99,7 @@ public class IdentityController {
     @ApiResponse(responseCode = "401", description = "无有效会话：UNAUTHENTICATED")
     @GetMapping("/me")
     public ResponseEntity<CurrentUser> me(HttpServletRequest request) {
+        // todo: 添加打点
         Account account = SessionInterceptor.currentAccount(request);
         return ResponseEntity.ok(IdentityConvert.current(account));
     }

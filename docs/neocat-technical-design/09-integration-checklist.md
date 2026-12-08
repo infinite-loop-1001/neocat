@@ -61,9 +61,11 @@ SHOW TABLES FROM neocat;
 ## 4. 启动顺序
 
 ```bash
-# 4.1 两端独立构建；不安装父 POM 或协议工件
+# 4.1 三个独立构建；不安装父 POM 或协议工件
 mvn -f backend/pom.xml clean verify
 mvn -f client-java/pom.xml clean verify
+mvn -f client-java/pom.xml install -DskipTests   # client-java-spring 依赖本地安装的 SDK
+mvn -f client-java-spring/pom.xml clean verify
 
 # 4.2 用应用 main 启动后端（AppId 由 META-INF/app.properties，Meta 由 -Dapollo.meta/APOLLO_META）
 cd backend && mvn spring-boot:run -Dspring-boot.run.jvmArguments="-Dapp.id=neocat -Dapollo.meta=http://<apollo-meta-host>:8080"
@@ -106,16 +108,16 @@ node scripts/check-protocol-drift.mjs
 ### 5.1 SDK 冒烟
 
 ```java
-ClientConfig config = new ClientConfig() {
-    public int queueCapacity() { return 1000; }
-};
-NeoCat cat = NeoCat.create(config, "order", "10.0.0.8",
-        "http://localhost:8080/api/v1/ingest", payload -> {
-            // 真实 HTTP 发送：Content-Type: application/x-protobuf
-        });
-cat.newTransaction("URL", "POST /orders").complete();
-cat.logEvent("business", "order-created", "0");
-cat.shutdown(2000);
+ClientConfig config = ClientConfig.builder()
+        .queueCapacity(1000)
+        .endpoint("http://localhost:8080/api/v1/ingest")
+        .serviceName("order")
+        .instanceId("10.0.0.8")
+        .build();
+NeoCat.init(config); // 也可不显式初始化，由首次静态记录按 NEOCAT_* 懒初始化
+NeoCat.newTransaction("URL", "POST /orders").complete();
+NeoCat.logEvent("business", "order-created", "0");
+NeoCat.shutdown(2000);
 ```
 
 ### 5.2 手工构造请求（无 SDK 时）

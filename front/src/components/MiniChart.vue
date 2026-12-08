@@ -176,6 +176,20 @@ const option = computed(() => ({
   tooltip: {
     trigger: "axis",
     confine: true,
+    backgroundColor: "#ffffff",
+    borderColor: "#181a1f",
+    borderWidth: 1,
+    padding: [6, 8],
+    extraCssText: "box-shadow: none; border-radius: 2px;",
+    textStyle: {
+      color: "#111317",
+      fontFamily: "IBM Plex Mono, SF Mono, Menlo, monospace",
+      fontSize: 11,
+    },
+    axisPointer: {
+      type: "line",
+      lineStyle: { color: "#9198a3", type: "dashed", width: 1 },
+    },
     formatter: (params: { seriesName: string; dataIndex: number }[]) =>
       params
         .map((p) => {
@@ -191,14 +205,19 @@ const option = computed(() => ({
   xAxis: {
     type: "category",
     data: (points.value.length ? points.value.map((p) => p.bucketStart) : props.axisTimes ?? []).map(formatTime),
-    axisLabel: { fontSize: 10, hideOverlap: true },
+    axisLine: { lineStyle: { color: "#c8cdd5" } },
+    axisTick: { lineStyle: { color: "#c8cdd5" } },
+    axisLabel: { fontSize: 10, color: "#666e7a", fontFamily: "IBM Plex Mono, monospace", hideOverlap: true },
   },
   yAxis: {
     type: "value",
     scale: true,
+    axisLine: { show: false },
+    axisTick: { show: false },
+    splitLine: { lineStyle: { color: "#eceef2", type: "dashed" } },
     // ECharts has no extent for an all-null series. This is axis scale, not data.
-    ...(props.showEmptyChart && !hasValue.value ? { min: 0, max: 1, interval: 0.25, axisLine: { show: true } } : {}),
-    axisLabel: { fontSize: 10, formatter: (value: number) => formatAxis(value) },
+    ...(props.showEmptyChart && !hasValue.value ? { min: 0, max: 1, interval: 0.25, axisLine: { show: true, lineStyle: { color: "#c8cdd5" } } } : {}),
+    axisLabel: { fontSize: 10, color: "#666e7a", fontFamily: "IBM Plex Mono, monospace", formatter: (value: number) => formatAxis(value) },
   },
   series: visibleSeries.value.map((s) => ({
     name: s.name,

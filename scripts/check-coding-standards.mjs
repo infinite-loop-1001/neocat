@@ -23,7 +23,7 @@ function report(file, text, index, message) {
   errors.push(`${path.relative(root, file)}:${text.slice(0, index).split('\n').length} ${message}`);
 }
 const javaFiles = [
-  ...['backend', 'client-java'].flatMap(module => files(path.join(root, module, 'src'), '.java')),
+  ...['backend', 'client-java', 'client-java-spring'].flatMap(module => files(path.join(root, module, 'src'), '.java')),
   ...files(path.join(root, 'scripts'), '.java'),
 ];
 const typeFiles = sourceFiles(root);
@@ -56,7 +56,7 @@ const syntax = spawnSync('java', [path.join(root, 'scripts/CheckJavaStandards.ja
 if (syntax.status !== 0 || syntax.error) {
   errors.push(syntax.stderr?.trim() || syntax.error?.message || 'JDK 语法检查失败');
 }
-for (const module of ['backend', 'client-java']) {
+for (const module of ['backend', 'client-java', 'client-java-spring']) {
   const pom = fs.readFileSync(path.join(root, module, 'pom.xml'), 'utf8').replace(/<!--[\s\S]*?-->/g, '');
   if (/hutool|fastjson/i.test(pom)) errors.push(`${module}/pom.xml 禁止 Hutool / Fastjson 依赖`);
   if (!/<parameters>\s*true\s*<\/parameters>|<arg>\s*-parameters\s*<\/arg>/.test(pom)) errors.push(`${module}/pom.xml 缺少 -parameters`);

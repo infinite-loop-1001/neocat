@@ -397,6 +397,8 @@ export const heartbeatMetrics = HEARTBEAT_METRICS;
 /** 上报过 Heartbeat 的 JVM 实例。 */
 export const heartbeatInstanceIds = ["10.0.0.8", "10.0.0.9", "10.0.0.10"];
 
+
+
 /**
  * 每个指标的形态。
  *
@@ -618,8 +620,9 @@ export const trace: TraceView = {
       availability: "PRESENT",
       spans: [
         { nodeId: "n1", kind: "TRANSACTION", category: "URL", name: "POST /orders", status: "0", durationMs: 120, detail: "" },
-        { nodeId: "n2", kind: "TRANSACTION", category: "SQL", name: "select_order", status: "0", durationMs: 24, detail: "select * from orders" },
-        { nodeId: "n3", kind: "REMOTE_CALL", category: "CALL", name: "pay", status: "0", durationMs: 42, detail: "POST /pay" },
+        { nodeId: "n2", parentNodeId: "n1", kind: "TRANSACTION", category: "SQL", name: "select_order", status: "0", durationMs: 24, detail: "select * from orders" },
+        { nodeId: "n-event", parentNodeId: "n2", kind: "EVENT", category: "business", name: "order-loaded", status: "0", durationMs: 0, detail: "" },
+        { nodeId: "n3", parentNodeId: "n1", kind: "REMOTE_CALL", category: "CALL", name: "pay", status: "0", durationMs: 42, detail: "POST /pay" },
       ],
       children: [
         {

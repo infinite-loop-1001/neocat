@@ -31,4 +31,8 @@ public class Span {
 
     @Schema(description = "事件时间（epoch millis）")
     private final long timestamp;
+
+    @Schema(description = "同一 MessageTree 内的父节点 ID；旧记录或根节点为 null", nullable = true)
+    private final String parentNodeId;
+
 }

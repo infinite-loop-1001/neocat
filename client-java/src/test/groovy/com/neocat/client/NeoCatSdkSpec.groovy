@@ -17,18 +17,16 @@ import java.util.concurrent.atomic.AtomicInteger
 class NeoCatSdkSpec extends Specification {
 
     CollectingSender sender
-    MutableClientConfig config
-    NeoCat cat
+    ClientConfig config
 
     def setup() {
         sender = new CollectingSender()
-        config = new MutableClientConfig(1000)
-        config.setFlushInterval(20L)
-        cat = NeoCat.create(config, "order", "10.0.0.8", "http://localhost:8080/api/v1/ingest", sender)
+        config = ClientConfig.builder().queueCapacity(1000).flushIntervalMillis(20L).build()
+        NeoCat.init(config, "order", "10.0.0.8", sender)
     }
 
     def cleanup() {
-        cat.shutdown(200)
+        NeoCat.shutdown(200)
     }
 
     // ── 记录 API ─────────────────────────────────────────────
@@ -42,10 +40,10 @@ class NeoCatSdkSpec extends Specification {
 
     def "newTransaction 完成时产生一棵含 TRANSACTION 节点的树"() {
         when:
-        def tx = cat.newTransaction("URL", "POST /orders")
+        def tx = NeoCat.newTransaction("URL", "POST /orders")
         tx.setStatus(Transaction.SUCCESS)
         tx.complete()
-        cat.awaitFlush(2000)
+        NeoCat.awaitFlush(2000)
 
         then:
         sender.trees().size() == 1
@@ -61,11 +59,11 @@ class NeoCatSdkSpec extends Specification {
 
     def "失败的 Transaction 携带异常信息"() {
         when:
-        def tx = cat.newTransaction("SQL", "select_order")
+        def tx = NeoCat.newTransaction("SQL", "select_order")
         tx.setStatus(Transaction.FAILURE)
         tx.setException(new IllegalStateException("connection refused"))
         tx.complete()
-        cat.awaitFlush(2000)
+        NeoCat.awaitFlush(2000)
 
         then:
         def node = sender.trees()[0].getNodes(0)
@@ -77,8 +75,8 @@ class NeoCatSdkSpec extends Specification {
 
     def "logEvent 产生 EVENT 节点且不带耗时"() {
         when:
-        cat.logEvent("business", "order-created", "0")
-        cat.awaitFlush(2000)
+        NeoCat.logEvent("business", "order-created", "0")
+        NeoCat.awaitFlush(2000)
 
         then:
         def node = sender.trees()[0].getNodes(0)
@@ -88,8 +86,8 @@ class NeoCatSdkSpec extends Specification {
 
     def "logMetric 产生 METRIC 节点并保留标签"() {
         when:
-        cat.logMetric("order.amount", 128.5d, [city: "上海", channel: "app"])
-        cat.awaitFlush(2000)
+        NeoCat.logMetric("order.amount", 128.5d, [city: "上海", channel: "app"])
+        NeoCat.awaitFlush(2000)
 
         then:
         def node = sender.trees()[0].getNodes(0)
@@ -101,9 +99,9 @@ class NeoCatSdkSpec extends Specification {
 
     def "logHeartbeat 产生 JVM HEARTBEAT 节点"() {
         when:
-        cat.logHeartbeat([heapUsed: "512000000", heapMax: "2048000000",
+        NeoCat.logHeartbeat([heapUsed: "512000000", heapMax: "2048000000",
                           gcCount: "12", gcTime: "340", threads: "96"])
-        cat.awaitFlush(2000)
+        NeoCat.awaitFlush(2000)
 
         then:
         def node = sender.trees()[0].getNodes(0)
@@ -118,9 +116,9 @@ class NeoCatSdkSpec extends Specification {
 
     def "newRemoteCall 产生 REMOTE_CALL 节点"() {
         when:
-        def call = cat.newRemoteCall("pay", "RPC", "POST /pay")
+        def call = NeoCat.newRemoteCall("pay", "RPC", "POST /pay")
         call.complete()
-        cat.awaitFlush(2000)
+        NeoCat.awaitFlush(2000)
 
         then:
         def node = sender.trees()[0].getNodes(0)
@@ -131,8 +129,8 @@ class NeoCatSdkSpec extends Specification {
 
     def "手动新指标含真实零和缺失，编码为 presence-aware 实际发送"() {
         when:
-        cat.logHeartbeat([youngUsed:'0',fullGcCount:'2',metaspaceMax:'-1'])
-        cat.awaitFlush(2000)
+        NeoCat.logHeartbeat([youngUsed:'0',fullGcCount:'2',metaspaceMax:'-1'])
+        NeoCat.awaitFlush(2000)
         then:
         def hb = sender.trees()[0].getNodes(0).heartbeat
         hb.presenceAware
@@ -146,8 +144,8 @@ class NeoCatSdkSpec extends Specification {
         expect:
         sender.trees().isEmpty()
         when:
-        cat.logJvmHeartbeat()
-        cat.awaitFlush(2000)
+        NeoCat.logJvmHeartbeat()
+        NeoCat.awaitFlush(2000)
         then:
         sender.trees().size() == 1
         def tree = sender.trees()[0]
@@ -163,8 +161,8 @@ class NeoCatSdkSpec extends Specification {
 
     def "每次记录产生全局唯一的 messageId"() {
         when:
-        (1..20).each { cat.logEvent("business", "e$it", "0") }
-        cat.awaitFlush(3000)
+        (1..20).each { NeoCat.logEvent("business", "e$it", "0") }
+        NeoCat.awaitFlush(3000)
 
         then:
         def ids = sender.trees()*.messageId
@@ -174,8 +172,8 @@ class NeoCatSdkSpec extends Specification {
 
     def "无上游时 rootMessageId 等于自身的 messageId"() {
         when:
-        cat.logEvent("business", "e", "0")
-        cat.awaitFlush(2000)
+        NeoCat.logEvent("business", "e", "0")
+        NeoCat.awaitFlush(2000)
 
         then:
         def tree = sender.trees()[0]
@@ -184,9 +182,9 @@ class NeoCatSdkSpec extends Specification {
 
     def "attachTrace 后上游 ID 被带入树"() {
         when:
-        cat.attachTrace("root-123", "parent-456")
-        cat.logEvent("business", "e", "0")
-        cat.awaitFlush(2000)
+        NeoCat.attachTrace("root-123", "parent-456")
+        NeoCat.logEvent("business", "e", "0")
+        NeoCat.awaitFlush(2000)
 
         then:
         def tree = sender.trees()[0]
@@ -196,10 +194,10 @@ class NeoCatSdkSpec extends Specification {
 
     def "attachTrace 只影响后续记录，不污染此前已入队的树"() {
         when:
-        cat.logEvent("business", "before", "0")
-        cat.attachTrace("root-x", "parent-x")
-        cat.logEvent("business", "after", "0")
-        cat.awaitFlush(3000)
+        NeoCat.logEvent("business", "before", "0")
+        NeoCat.attachTrace("root-x", "parent-x")
+        NeoCat.logEvent("business", "after", "0")
+        NeoCat.awaitFlush(3000)
 
         then:
         def trees = sender.trees()
@@ -215,20 +213,17 @@ class NeoCatSdkSpec extends Specification {
             @Override
             void send(byte[] payload) { throw new RuntimeException("network down") }
         }
-        def c = NeoCat.create(new ClientConfig() {
-            @Override
-            int queueCapacity() { return 100 }
-        }, "order", "10.0.0.8", "http://x", failing)
+        NeoCat.init(ClientConfig.builder().queueCapacity(100).build(), "order", "10.0.0.8", failing)
 
         when:
-        c.logEvent("business", "e", "0")
-        c.awaitFlush(1000)
+        NeoCat.logEvent("business", "e", "0")
+        NeoCat.awaitFlush(1000)
 
         then:
         noExceptionThrown()
 
         cleanup:
-        c.shutdown(200)
+        NeoCat.shutdown(200)
     }
 
     def "payload 不合法时同样不抛异常"() {
@@ -237,20 +232,17 @@ class NeoCatSdkSpec extends Specification {
             @Override
             void send(byte[] payload) { throw new IllegalArgumentException("bad payload") }
         }
-        def c = NeoCat.create(new ClientConfig() {
-            @Override
-            int queueCapacity() { return 100 }
-        }, "order", "10.0.0.8", "http://x", picky)
+        NeoCat.init(ClientConfig.builder().queueCapacity(100).build(), "order", "10.0.0.8", picky)
 
         when:
-        c.logMetric("m", Double.NaN, [:])
-        c.awaitFlush(1000)
+        NeoCat.logMetric("m", Double.NaN, [:])
+        NeoCat.awaitFlush(1000)
 
         then:
         noExceptionThrown()
 
         cleanup:
-        c.shutdown(200)
+        NeoCat.shutdown(200)
     }
 
     // ── 队列满丢弃 ───────────────────────────────────────────
@@ -263,106 +255,84 @@ class NeoCatSdkSpec extends Specification {
                 Thread.sleep(50)
             }
         }
-        def c = NeoCat.create(new ClientConfig() {
-            @Override
-            int queueCapacity() { return 1 }
-        }, "order", "10.0.0.8", "http://x", blocking)
+        NeoCat.init(ClientConfig.builder().queueCapacity(1).build(), "order", "10.0.0.8", blocking)
 
         when:
         def startNanos = System.nanoTime()
-        500.times { c.logEvent("business", "e$it", "0") }
+        500.times { NeoCat.logEvent("business", "e$it", "0") }
         def elapsedMillis = (System.nanoTime() - startNanos) / 1_000_000
 
         then: "业务侧调用快速返回"
         elapsedMillis < 2000
         and: "丢弃被计数"
-        c.dropped() >= 0
+        NeoCat.dropped() >= 0
 
         cleanup:
-        c.shutdown(300)
+        NeoCat.shutdown(300)
     }
 
     def "丢弃计数可通过 dropped() 观测"() {
         given:
-        def c = NeoCat.create(new ClientConfig() {
-            @Override
-            int queueCapacity() { return 1 }
-        }, "order", "10.0.0.8", "http://x", sender)
+        NeoCat.init(ClientConfig.builder().queueCapacity(1).build(), "order", "10.0.0.8", sender)
 
         when: "容量为 1，持续写入必然产生丢弃"
-        1000.times { c.logEvent("business", "e$it", "0") }
+        1000.times { NeoCat.logEvent("business", "e$it", "0") }
 
         then:
-        c.dropped() > 0
+        NeoCat.dropped() > 0
 
         cleanup:
-        c.shutdown(300)
+        NeoCat.shutdown(300)
     }
 
     // ── 批量与刷新 ───────────────────────────────────────────
 
     def "达到批量阈值时自动刷新"() {
         given:
-        def small = NeoCat.create(new ClientConfig() {
-            @Override
-            int queueCapacity() { return 100 }
-            @Override
-            int batchSize() { return 3 }
-        }, "order", "10.0.0.8", "http://x", sender)
+        NeoCat.init(ClientConfig.builder().queueCapacity(100).batchSize(3).build(),
+                "order", "10.0.0.8", sender)
 
         when:
-        3.times { small.logEvent("business", "e$it", "0") }
-        small.awaitFlush(2000)
+        3.times { NeoCat.logEvent("business", "e$it", "0") }
+        NeoCat.awaitFlush(2000)
 
         then:
-        small.sentBatches() >= 1
+        NeoCat.sentBatches() >= 1
 
         cleanup:
-        small.shutdown(200)
+        NeoCat.shutdown(200)
     }
 
     def "定时刷新把未达批量的数据送出"() {
         given:
-        def quick = NeoCat.create(new ClientConfig() {
-            @Override
-            int queueCapacity() { return 100 }
-            @Override
-            int batchSize() { return 1000 }
-            @Override
-            long flushIntervalMillis() { return 50 }
-        }, "order", "10.0.0.8", "http://x", sender)
+        NeoCat.init(ClientConfig.builder().queueCapacity(100).batchSize(1000).flushIntervalMillis(50L).build(),
+                "order", "10.0.0.8", sender)
 
         when:
-        quick.logEvent("business", "e", "0")
-        quick.awaitFlush(2000)
+        NeoCat.logEvent("business", "e", "0")
+        NeoCat.awaitFlush(2000)
 
         then:
         sender.trees().size() == 1
 
         cleanup:
-        quick.shutdown(200)
+        NeoCat.shutdown(200)
     }
 
-    def "batchSize 可动态调整（Apollo 热更新语义）"() {
+    def "batchSize 取初始化时的配置值"() {
         given:
-        def live = new MutableClientConfig(100)
-        def c = NeoCat.create(new ClientConfig() {
-            @Override
-            int queueCapacity() { return live.queueCapacity() }
-            @Override
-            int batchSize() { return live.batchSize() }
-        }, "order", "10.0.0.8", "http://x", sender)
+        NeoCat.init(ClientConfig.builder().queueCapacity(100).batchSize(1).flushIntervalMillis(5L).build(),
+                "order", "10.0.0.8", sender)
 
         when:
-        live.setBatchSize(1)
-        c.logEvent("business", "e", "0")
-        c.awaitFlush(2000)
+        NeoCat.logEvent("business", "e", "0")
+        NeoCat.awaitFlush(2000)
 
         then:
         sender.trees().size() == 1
 
         cleanup:
-        c.shutdown(200)
+        NeoCat.shutdown(200)
     }
 
     /**
@@ -385,42 +355,32 @@ class NeoCatSdkSpec extends Specification {
                 seen.incrementAndGet()     // 只有在 send 真正执行后才计数
             }
         }
-        def c = NeoCat.create(new ClientConfig() {
-            @Override
-            int queueCapacity() { return 100 }
-            @Override
-            int batchSize() { return 1 }
-        }, "order", "10.0.0.8", "http://x", slow)
+        NeoCat.init(ClientConfig.builder().queueCapacity(100).batchSize(1).build(),
+                "order", "10.0.0.8", slow)
 
         when:
-        c.logEvent("business", "e", "0")
-        def flushed = c.awaitFlush(5000)
+        NeoCat.logEvent("business", "e", "0")
+        def flushed = NeoCat.awaitFlush(5000)
 
         then: "awaitFlush 返回时 send 已经完成，而不是刚 drain 完"
         flushed
         seen.get() == 1
 
         cleanup:
-        c.shutdown(1000)
+        NeoCat.shutdown(1000)
     }
 
     // ── 停机 ─────────────────────────────────────────────────
 
     def "shutdown 尽力发送剩余数据"() {
         given:
-        def c = NeoCat.create(new ClientConfig() {
-            @Override
-            int queueCapacity() { return 100 }
-            @Override
-            int batchSize() { return 1000 }
-            @Override
-            long flushIntervalMillis() { return 60_000 }
-        }, "order", "10.0.0.8", "http://x", sender)
+        NeoCat.init(ClientConfig.builder().queueCapacity(100).batchSize(1000).flushIntervalMillis(60_000L).build(),
+                "order", "10.0.0.8", sender)
 
         when:
-        c.logEvent("business", "e1", "0")
-        c.logEvent("business", "e2", "0")
-        c.shutdown(2000)
+        NeoCat.logEvent("business", "e1", "0")
+        NeoCat.logEvent("business", "e2", "0")
+        NeoCat.shutdown(2000)
 
         then:
         sender.trees().size() == 2
@@ -434,17 +394,13 @@ class NeoCatSdkSpec extends Specification {
                 Thread.sleep(60_000)
             }
         }
-        def c = NeoCat.create(new ClientConfig() {
-            @Override
-            int queueCapacity() { return 100 }
-            @Override
-            long flushIntervalMillis() { return 60_000 }
-        }, "order", "10.0.0.8", "http://x", hanging)
-        c.logEvent("business", "e", "0")
+        NeoCat.init(ClientConfig.builder().queueCapacity(100).flushIntervalMillis(60_000L).build(),
+                "order", "10.0.0.8", hanging)
+        NeoCat.logEvent("business", "e", "0")
 
         when:
         def startNanos = System.nanoTime()
-        c.shutdown(500)
+        NeoCat.shutdown(500)
         def elapsedMillis = (System.nanoTime() - startNanos) / 1_000_000
 
         then: "应在超时附近返回，而不是等 60 秒"
@@ -453,11 +409,11 @@ class NeoCatSdkSpec extends Specification {
 
     def "停机后不再接受新记录且不抛异常"() {
         given:
-        cat.shutdown(500)
+        NeoCat.shutdown(500)
 
         when:
-        cat.logEvent("business", "after-shutdown", "0")
-        cat.logMetric("m", 1.0d, [:])
+        NeoCat.logEvent("business", "after-shutdown", "0")
+        NeoCat.logMetric("m", 1.0d, [:])
 
         then:
         noExceptionThrown()
@@ -467,8 +423,8 @@ class NeoCatSdkSpec extends Specification {
 
     def "发送的 payload 是合法的 Protobuf 批次且带协议版本"() {
         when:
-        cat.logEvent("business", "e", "0")
-        cat.awaitFlush(2000)
+        NeoCat.logEvent("business", "e", "0")
+        NeoCat.awaitFlush(2000)
 
         then: "payload 可被反序列化为 IngestRequest"
         def request = sender.requests()[0]
@@ -478,32 +434,26 @@ class NeoCatSdkSpec extends Specification {
 
     def "一批多棵树时合并为单个请求"() {
         given:
-        def batching = NeoCat.create(new ClientConfig() {
-            @Override
-            int queueCapacity() { return 100 }
-            @Override
-            int batchSize() { return 10 }
-            @Override
-            long flushIntervalMillis() { return 60_000 }
-        }, "order", "10.0.0.8", "http://x", sender)
+        NeoCat.init(ClientConfig.builder().queueCapacity(100).batchSize(10).flushIntervalMillis(60_000L).build(),
+                "order", "10.0.0.8", sender)
 
         when:
-        5.times { batching.logEvent("business", "e$it", "0") }
-        batching.shutdown(2000)
+        5.times { NeoCat.logEvent("business", "e$it", "0") }
+        NeoCat.shutdown(2000)
 
         then: "批量阈值 10 未达，停机时合并发出"
         sender.requests().size() == 1
         sender.requests()[0].treesCount == 5
 
         cleanup:
-        batching.shutdown(200)
+        NeoCat.shutdown(200)
     }
 
     def "树内节点按记录顺序排列"() {
         when:
-        cat.logEvent("business", "first", "0")
-        cat.logEvent("business", "second", "0")
-        cat.awaitFlush(3000)
+        NeoCat.logEvent("business", "first", "0")
+        NeoCat.logEvent("business", "second", "0")
+        NeoCat.awaitFlush(3000)
 
         then:
         sender.trees()*.getNodes(0)*.name == ["first", "second"]
@@ -511,8 +461,8 @@ class NeoCatSdkSpec extends Specification {
 
     def "serviceName 与 instanceId 出现在每棵树上"() {
         when:
-        3.times { cat.logEvent("business", "e$it", "0") }
-        cat.awaitFlush(3000)
+        3.times { NeoCat.logEvent("business", "e$it", "0") }
+        NeoCat.awaitFlush(3000)
 
         then:
         sender.trees().every { it.serviceName == "order" && it.instanceId == "10.0.0.8" }
