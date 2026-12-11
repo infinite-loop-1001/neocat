@@ -9,7 +9,7 @@ import java.util.Objects;
 public final class JvmHeartbeatSampler {
     private JvmHeartbeatSampler() { }
 
-    public static Heartbeat payload(Map<String, String> values) {
+    static Heartbeat payload(Map<String, String> values) {
         var builder = Heartbeat.newBuilder().setPresenceAware(true);
         for (var field : Heartbeat.getDescriptor().getFields()) {
             if (field.getNumber() > 20) continue;
@@ -85,17 +85,35 @@ public final class JvmHeartbeatSampler {
         if (value >= 0) result.put(key, Long.toString(value));
     }
     public static String partition(String name) {
+        if (Objects.isNull(name)) {
+            return null;
+        }
         return switch (name) {
-            case "PS Eden Space", "PS Survivor Space", "Par Eden Space", "Par Survivor Space", "G1 Eden Space", "G1 Survivor Space", "Eden Space", "Survivor Space" -> "young";
-            case "PS Old Gen", "CMS Old Gen", "G1 Old Gen", "Tenured Gen" -> "old";
+            case "PS Eden Space", "PS Survivor Space", "Par Eden Space", "Par Survivor Space",
+                 "G1 Eden Space", "G1 Survivor Space", "Eden Space", "Survivor Space",
+                 "ZGC Young Generation" -> "young";
+            case "PS Old Gen", "CMS Old Gen", "G1 Old Gen", "Tenured Gen",
+                 "ZGC Old Generation", "ZHeap", "Shenandoah" -> "old";
             case "Metaspace" -> "metaspace";
             default -> null;
         };
     }
+
+    /**
+     * 识别 GC 收集器所属代际。
+     *
+     * <p>对 ZGC / Shenandoah 仅映射 STW 停顿收集器（{@code *Pauses}），
+     * 并发周期收集器（{@code *Cycles}）保持未归类，避免与停顿指标重复叠加或将并发耗时误算为停顿。
+     */
     public static String collectorKind(String name) {
+        if (Objects.isNull(name)) {
+            return null;
+        }
         return switch (name) {
-            case "PS Scavenge", "ParNew", "G1 Young Generation", "Copy" -> "young";
-            case "PS MarkSweep", "ConcurrentMarkSweep", "G1 Old Generation", "MarkSweepCompact" -> "old";
+            case "PS Scavenge", "ParNew", "G1 Young Generation", "Copy",
+                 "ZGC Minor Pauses" -> "young";
+            case "PS MarkSweep", "ConcurrentMarkSweep", "G1 Old Generation", "MarkSweepCompact",
+                 "ZGC Major Pauses", "ZGC Pauses", "Shenandoah Pauses" -> "old";
             default -> null;
         };
     }

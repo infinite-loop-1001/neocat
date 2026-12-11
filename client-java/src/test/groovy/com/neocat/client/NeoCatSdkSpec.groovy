@@ -479,7 +479,8 @@ class NeoCatSdkSpec extends Specification {
             !it.annotationType().name.startsWith("org.springframework")
         }
 
-        and: "SDK 的类路径上根本没有 Spring（连注解类型都无法解析）"
+        and: "SDK 的类路径上根本没有 Spring 或 Guava（零框架与零集合库依赖）"
         this.class.classLoader.getResource("org/springframework") == null
+        this.class.classLoader.getResource("com/google/common") == null
     }
 }

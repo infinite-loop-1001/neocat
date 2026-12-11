@@ -36,6 +36,8 @@ class NeoCatApiSurfaceSpec extends Specification {
         then:
         built.queueCapacity() == 10_000
         built.batchSize() == 100
+        built.maxBatchBytes() == ClientConfig.DEFAULT_MAX_BATCH_BYTES
+        built.gzipThresholdBytes() == ClientConfig.DEFAULT_GZIP_THRESHOLD_BYTES
         built.maxNodesPerTree() == 2000
         built.flushIntervalMillis() == 1000L
         built.sendTimeoutMillis() == 3000L
@@ -129,9 +131,9 @@ class NeoCatApiSurfaceSpec extends Specification {
 
     def "记录 API 全部是静态方法"() {
         expect:
-        ["newTransaction", "newRemoteCall", "logEvent", "logMetric", "logHeartbeat",
-         "logJvmHeartbeat", "attachTrace", "clearTrace", "awaitFlush", "shutdown",
-         "dropped", "sentBatches"].every { name ->
+        ["newTransaction", "newRemoteCall", "logEvent", "logError", "logMetric", "logHeartbeat",
+         "logJvmHeartbeat", "attachTrace", "injectTrace", "extractTrace", "currentTraceId",
+         "clearTrace", "awaitFlush", "shutdown", "dropped", "sentBatches", "stats"].every { name ->
             def methods = NeoCat.declaredMethods.findAll { it.name == name }
             !methods.empty && methods.every { Modifier.isStatic(it.modifiers) }
         }
@@ -270,5 +272,50 @@ class NeoCatApiSurfaceSpec extends Specification {
 
         then:
         sender.trees().isEmpty()
+    }
+
+    def "client-java 全部公开 API 面不暴露 Protobuf 或协议内部类型"() {
+        given: "动态扫描 com.neocat.client 包下所有 public 类（含嵌套类）"
+        def classesDir = new File(NeoCat.protectionDomain.codeSource.location.toURI())
+        def clientPkgDir = new File(classesDir, 'com/neocat/client')
+        def publicTypes = clientPkgDir.listFiles()
+                .findAll { it.name.endsWith('.class') }
+                .collect { Class.forName('com.neocat.client.' + it.name.replace('.class', '')) }
+                .findAll { Modifier.isPublic(it.modifiers) }
+        def forbiddenPrefixes = ['com.google.protobuf.', 'com.neocat.protocol.']
+        def violations = []
+
+        when:
+        publicTypes.each { Class<?> type ->
+            type.fields.each { field ->
+                def desc = field.genericType.typeName
+                if (forbiddenPrefixes.any { desc.contains(it) }) {
+                    violations << "${type.simpleName}.${field.name}: ${desc}"
+                }
+            }
+            type.constructors.each { ctor ->
+                ctor.genericParameterTypes.each { param ->
+                    if (forbiddenPrefixes.any { param.typeName.contains(it) }) {
+                        violations << "${type.simpleName}(${param.typeName})"
+                    }
+                }
+            }
+            type.methods.each { method ->
+                def ret = method.genericReturnType.typeName
+                if (forbiddenPrefixes.any { ret.contains(it) }) {
+                    violations << "${type.simpleName}#${method.name} -> ${ret}"
+                }
+                method.genericParameterTypes.each { param ->
+                    if (forbiddenPrefixes.any { param.typeName.contains(it) }) {
+                        violations << "${type.simpleName}#${method.name}(${param.typeName})"
+                    }
+                }
+            }
+        }
+
+        then: "JvmHeartbeatSampler.payload 已收窄为包私有，对外零 Protobuf/Protocol 泄漏"
+        publicTypes.size() >= 9
+        !Modifier.isPublic(JvmHeartbeatSampler.getDeclaredMethod('payload', Map).modifiers)
+        violations.isEmpty()
     }
 }

@@ -58,7 +58,8 @@ if (syntax.status !== 0 || syntax.error) {
 }
 for (const module of ['backend', 'client-java', 'client-java-spring']) {
   const pom = fs.readFileSync(path.join(root, module, 'pom.xml'), 'utf8').replace(/<!--[\s\S]*?-->/g, '');
-  if (/hutool|fastjson/i.test(pom)) errors.push(`${module}/pom.xml 禁止 Hutool / Fastjson 依赖`);
+  const activePom = pom.replace(/<exclusions>[\s\S]*?<\/exclusions>/g, '');
+  if (/hutool|fastjson/i.test(activePom)) errors.push(`${module}/pom.xml 禁止 Hutool / Fastjson 依赖`);
   if (!/<parameters>\s*true\s*<\/parameters>|<arg>\s*-parameters\s*<\/arg>/.test(pom)) errors.push(`${module}/pom.xml 缺少 -parameters`);
 }
 if (errors.length) {

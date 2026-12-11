@@ -1,7 +1,11 @@
 package com.neocat.client;
 
+import java.util.LinkedHashMap;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
+import java.util.function.BiConsumer;
+import java.util.function.Function;
 import java.util.logging.Logger;
 
 /**
@@ -14,6 +18,8 @@ import java.util.logging.Logger;
 public final class NeoCat {
 
     private static final Logger LOGGER = Logger.getLogger(NeoCat.class.getName());
+
+    private static final int MAX_TRACE_ID_LENGTH = 256;
 
     private static final Object INIT_LOCK = new Object();
 
@@ -77,8 +83,51 @@ public final class NeoCat {
     }
 
     public static void logEvent(String category, String name, String status) {
+        logEvent(category, name, status, null);
+    }
+
+    public static void logEvent(String category, String name, String status, Map<String, String> tags) {
         try {
-            add(AtomicMessage.event(category, name, status));
+            add(AtomicMessage.event(category, name, status, tags));
+        } catch (RuntimeException ignored) {
+            // 监控记录失败不影响业务。
+        }
+    }
+
+    /**
+     * 记录带异常的失败事件（{@code EVENT}，状态为 {@code ERROR}，自动参与 Problem 异常聚合）。
+     */
+    public static void logError(String category, String name, Throwable error) {
+        logError(category, name, error, null);
+    }
+
+    /**
+     * 记录带异常与附加标签的失败事件。
+     */
+    public static void logError(String category, String name, Throwable error, Map<String, String> tags) {
+        try {
+            add(AtomicMessage.errorEvent(category, name, error, tags));
+        } catch (RuntimeException ignored) {
+            // 监控记录失败不影响业务。
+        }
+    }
+
+    /**
+     * 记录无 {@link Throwable} 对象的错误事件（例如纯文本 {@code log.error(msg)}）。
+     *
+     * <p>非空 {@code message} 会放入 {@code tags["error.message"]}（不覆盖调用方已设置的同名标签），
+     * 避免把动态错误文本放进节点 {@code name} 造成高基数。
+     */
+    public static void logError(String category, String name, String message, Map<String, String> tags) {
+        try {
+            Map<String, String> merged = new LinkedHashMap<>();
+            if (Objects.nonNull(tags)) {
+                merged.putAll(tags);
+            }
+            if (Objects.nonNull(message) && !message.isBlank() && !merged.containsKey("error.message")) {
+                merged.put("error.message", message);
+            }
+            add(AtomicMessage.errorEvent(category, name, null, merged));
         } catch (RuntimeException ignored) {
             // 监控记录失败不影响业务。
         }
@@ -125,6 +174,74 @@ public final class NeoCat {
     }
 
     /**
+     * 将当前活动树的 Trace 标识写入出站载体（{@code X-NC-Root-Id} 与 {@code X-NC-Parent-Id}）。
+     *
+     * <p>时序约束：出站调用前须先创建 {@link RemoteCallHandle} 或 {@link Transaction}，
+     * 再调用本方法注入，使下游以当前树 {@code messageId} 作为 {@code parentMessageId}。
+     * 当前线程无活动树或 {@code setter} 为空时安全忽略。
+     */
+    public static void injectTrace(BiConsumer<String, String> setter) {
+        if (Objects.isNull(setter)) {
+            return;
+        }
+        try {
+            TraceContext context = TraceContext.peek();
+            if (Objects.isNull(context)) {
+                return;
+            }
+            String[] ids = context.traceIdsForInjection();
+            if (Objects.isNull(ids)) {
+                return;
+            }
+            setter.accept(TraceHeaders.ROOT_ID, ids[0]);
+            setter.accept(TraceHeaders.PARENT_ID, ids[1]);
+        } catch (Throwable ignored) {
+            // 传播注入失败不影响业务调用。
+        }
+    }
+
+    /**
+     * 从入站载体提取上游 Trace 标识并绑定到当前线程（支持标准大小写及全小写头名回退）。
+     *
+     * <p>时序约束：须在创建根 {@link Transaction} 之前调用。载体无有效 Trace 头时不做改动。
+     */
+    public static void extractTrace(Function<String, String> getter) {
+        if (Objects.isNull(getter)) {
+            return;
+        }
+        try {
+            String root = readHeader(getter, TraceHeaders.ROOT_ID);
+            String parent = readHeader(getter, TraceHeaders.PARENT_ID);
+            if (root.isBlank() && parent.isBlank()) {
+                return;
+            }
+            if (root.isBlank()) {
+                root = parent;
+            }
+            attachTrace(root, parent);
+        } catch (Throwable ignored) {
+            // 传播提取失败不影响业务调用。
+        }
+    }
+
+    /**
+     * 返回当前线程关联的 {@code rootMessageId}（用于业务日志 MDC 关联）；无活动树或未绑定时返回空串。
+     *
+     * <p>本方法只读线程上下文，不触发 SDK 懒初始化。
+     */
+    public static String currentTraceId() {
+        try {
+            TraceContext context = TraceContext.peek();
+            if (Objects.isNull(context)) {
+                return "";
+            }
+            return context.currentRootMessageId();
+        } catch (Throwable ignored) {
+            return "";
+        }
+    }
+
+    /**
      * 清除当前线程的 Trace 关联及本地事务栈；未完成的整树丢弃并计数，避免线程池复用污染。
      */
     public static void clearTrace() {
@@ -146,6 +263,14 @@ public final class NeoCat {
     public static int sentBatches() {
         NeoCatClient current = current();
         return Objects.isNull(current) ? 0 : current.sentBatches();
+    }
+
+    /**
+     * 返回当前客户端的无锁自观测只读快照；未初始化或降级时返回全零快照。
+     */
+    public static NeoCatStats stats() {
+        NeoCatClient current = current();
+        return Objects.isNull(current) ? NeoCatStats.empty() : current.stats();
     }
 
     public static boolean enabled() {
@@ -242,6 +367,18 @@ public final class NeoCat {
         serviceName = requireText(serviceName, "serviceName");
         instanceId = requireText(instanceId, "instanceId");
         return new NeoCatClient(config, serviceName, instanceId, sender);
+    }
+
+    private static String readHeader(Function<String, String> getter, String name) {
+        String value = getter.apply(name);
+        if (Objects.isNull(value) || value.isBlank()) {
+            value = getter.apply(name.toLowerCase(Locale.ROOT));
+        }
+        if (Objects.isNull(value)) {
+            return "";
+        }
+        String trimmed = value.trim();
+        return trimmed.length() > MAX_TRACE_ID_LENGTH ? "" : trimmed;
     }
 
     private static String requireText(String value, String name) {

@@ -1,5 +1,6 @@
 package com.neocat.spring;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 
@@ -9,10 +10,11 @@ import jakarta.servlet.http.HttpServletResponse;
 
 import org.springframework.lang.Nullable;
 import org.springframework.web.servlet.AsyncHandlerInterceptor;
+import org.springframework.web.servlet.HandlerMapping;
 
-import com.google.common.collect.Lists;
 import com.neocat.client.NeoCat;
 import com.neocat.client.Transaction;
+import com.neocat.spring.instrumentation.MdcBridge;
 
 /**
  * Spring MVC 入口拦截器：每个进来的 HTTP 请求变成一条 {@code URL} Transaction
@@ -54,6 +56,15 @@ public final class NeoCatWebInterceptor implements AsyncHandlerInterceptor {
     public static final String TRANSACTION_ATTRIBUTE = "neocat.transaction";
 
     /**
+     * 默认 SLF4J MDC 键名。
+     */
+    public static final String DEFAULT_MDC_TRACE_ID_KEY = "neocat.traceId";
+
+    private static final String MDC_ACTIVE_ATTRIBUTE = "neocat.mdc.active";
+
+    private static final String MDC_PREVIOUS_ATTRIBUTE = "neocat.mdc.previous";
+
+    /**
      * 拦截器在 MVC 中的顺序：先于业务拦截器，保证它们抛出的异常也被记录。
      */
     public static final int ORDER = Integer.MIN_VALUE;
@@ -62,15 +73,28 @@ public final class NeoCatWebInterceptor implements AsyncHandlerInterceptor {
 
     private final List<String> excludeHeaders;
 
+    private final boolean mdcEnabled;
+
+    private final String mdcTraceIdKey;
+
     public NeoCatWebInterceptor(NeoCatWebProperties properties) {
-        this(properties.getCategory(), properties.getExcludeHeaders());
+        this(properties.getCategory(), properties.getExcludeHeaders(),
+                properties.isMdcEnabled(), properties.getMdcTraceIdKey());
     }
 
     public NeoCatWebInterceptor(String category, List<String> excludeHeaders) {
+        this(category, excludeHeaders, true, DEFAULT_MDC_TRACE_ID_KEY);
+    }
+
+    public NeoCatWebInterceptor(String category, List<String> excludeHeaders,
+                                boolean mdcEnabled, String mdcTraceIdKey) {
         this.category = Objects.isNull(category) || category.isBlank() ? "URL" : category;
         this.excludeHeaders = Objects.isNull(excludeHeaders)
-                ? Lists.newArrayList()
-                : Lists.newArrayList(excludeHeaders);
+                ? new ArrayList<>()
+                : new ArrayList<>(excludeHeaders);
+        this.mdcEnabled = mdcEnabled;
+        this.mdcTraceIdKey = Objects.isNull(mdcTraceIdKey) || mdcTraceIdKey.isBlank()
+                ? DEFAULT_MDC_TRACE_ID_KEY : mdcTraceIdKey.trim();
     }
 
     @Override
@@ -85,14 +109,17 @@ public final class NeoCatWebInterceptor implements AsyncHandlerInterceptor {
             NeoCat.clearTrace();
             return true;
         }
+        NeoCat.extractTrace(request::getHeader);
         Transaction transaction = NeoCat.newTransaction(category, nameOf(request));
         request.setAttribute(TRANSACTION_ATTRIBUTE, transaction);
+        bindMdc(request);
         return true;
     }
 
     @Override
     public void afterConcurrentHandlingStarted(HttpServletRequest request, HttpServletResponse response,
                                                Object handler) {
+        restoreMdc(request);
         NeoCat.detachTrace();
     }
 
@@ -115,6 +142,7 @@ public final class NeoCatWebInterceptor implements AsyncHandlerInterceptor {
         } catch (Throwable ignored) {
             // 记录失败绝不影响业务（SDK 契约）
         } finally {
+            restoreMdc(request);
             NeoCat.clearTrace();
         }
     }
@@ -128,6 +156,31 @@ public final class NeoCatWebInterceptor implements AsyncHandlerInterceptor {
         return value instanceof Transaction transaction ? transaction : null;
     }
 
+    private void bindMdc(HttpServletRequest request) {
+        if (!mdcEnabled) {
+            return;
+        }
+        String traceId = NeoCat.currentTraceId();
+        if (traceId.isBlank()) {
+            return;
+        }
+        String previous = MdcBridge.putAndCapturePrevious(mdcTraceIdKey, traceId);
+        request.setAttribute(MDC_ACTIVE_ATTRIBUTE, Boolean.TRUE);
+        if (Objects.nonNull(previous)) {
+            request.setAttribute(MDC_PREVIOUS_ATTRIBUTE, previous);
+        }
+    }
+
+    private void restoreMdc(HttpServletRequest request) {
+        if (!Boolean.TRUE.equals(request.getAttribute(MDC_ACTIVE_ATTRIBUTE))) {
+            return;
+        }
+        request.removeAttribute(MDC_ACTIVE_ATTRIBUTE);
+        Object previous = request.getAttribute(MDC_PREVIOUS_ATTRIBUTE);
+        request.removeAttribute(MDC_PREVIOUS_ATTRIBUTE);
+        MdcBridge.restore(mdcTraceIdKey, previous instanceof String value ? value : null);
+    }
+
     private boolean skipped(HttpServletRequest request) {
         for (String header : excludeHeaders) {
             if (Objects.nonNull(request.getHeader(header))) {
@@ -138,9 +191,16 @@ public final class NeoCatWebInterceptor implements AsyncHandlerInterceptor {
     }
 
     /**
-     * 记录名：{@code "METHOD /path"}，不含查询串（可能带令牌，也会把同一端点拆成多个名字）。
+     * 记录名：{@code "METHOD /route/template"}。
+     *
+     * <p>优先使用 Spring MVC 匹配出的路由模板（如 {@code /api/orgs/{id}}），避免路径参数造成高基数；
+     * 未命中路由模板（如静态资源或无路由属性的直调场景）时回退为不含查询串的请求 URI。
      */
     private String nameOf(HttpServletRequest request) {
+        Object bestPattern = request.getAttribute(HandlerMapping.BEST_MATCHING_PATTERN_ATTRIBUTE);
+        if (bestPattern instanceof String pattern && !pattern.isBlank()) {
+            return request.getMethod() + " " + pattern;
+        }
         String uri = Objects.requireNonNullElse(request.getRequestURI(), "/");
         int query = uri.indexOf('?');
         return request.getMethod() + " " + (query < 0 ? uri : uri.substring(0, query));

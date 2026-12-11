@@ -1,10 +1,10 @@
 package com.neocat.spring;
 
+import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 
 import org.springframework.boot.context.properties.ConfigurationProperties;
-
-import com.google.common.collect.Lists;
 
 /**
  * Spring 接入配置（前缀 {@code neocat.web}）。
@@ -20,15 +20,15 @@ public class NeoCatWebProperties {
     private boolean enabled = true;
 
     /** 拦截的路径模式；留空表示不过滤（等价于 {@code /**}），仅受白名单限制。 */
-    private List<String> includePatterns = Lists.newArrayList("/**");
+    private List<String> includePatterns = new ArrayList<>(Arrays.asList("/**"));
 
     /** 白名单：不产生记录的路径模式。 */
-    private List<String> excludePatterns = Lists.newArrayList(
+    private List<String> excludePatterns = new ArrayList<>(Arrays.asList(
             "/actuator/**",
             "/error",
             "/favicon.ico",
             "/v3/api-docs/**",
-            "/swagger-ui/**");
+            "/swagger-ui/**"));
 
     /** 记录的 category，默认 {@code URL}（技术设计 04 §3.2）。 */
     private String category = "URL";
@@ -39,10 +39,16 @@ public class NeoCatWebProperties {
      * <p>用于业务自定的「这条链路不观测」标记，例如内部探活请求或压测流量；
      * 路径级排除请用 {@code exclude-patterns}，那条路径根本不会进入拦截器。
      */
-    private List<String> excludeHeaders = Lists.newArrayList("X-NeoCat-Skip");
+    private List<String> excludeHeaders = new ArrayList<>(Arrays.asList("X-NeoCat-Skip"));
 
     /** 拦截器顺序：默认先于业务拦截器执行，保证异常也能被记录。 */
     private int order = NeoCatWebInterceptor.ORDER;
+
+    /** 是否将当前 TraceId 同步写入 SLF4J MDC（便于业务日志关联）。 */
+    private boolean mdcEnabled = true;
+
+    /** 写入 SLF4J MDC 的键名，默认 {@code neocat.traceId}。 */
+    private String mdcTraceIdKey = "neocat.traceId";
 
     public boolean isEnabled() {
         return enabled;
@@ -90,5 +96,21 @@ public class NeoCatWebProperties {
 
     public void setOrder(int order) {
         this.order = order;
+    }
+
+    public boolean isMdcEnabled() {
+        return mdcEnabled;
+    }
+
+    public void setMdcEnabled(boolean mdcEnabled) {
+        this.mdcEnabled = mdcEnabled;
+    }
+
+    public String getMdcTraceIdKey() {
+        return mdcTraceIdKey;
+    }
+
+    public void setMdcTraceIdKey(String mdcTraceIdKey) {
+        this.mdcTraceIdKey = mdcTraceIdKey;
     }
 }

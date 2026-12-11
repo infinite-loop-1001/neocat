@@ -1,13 +1,10 @@
 package com.neocat.client;
 
 import java.util.ArrayDeque;
-import java.util.Collections;
 import java.util.Deque;
 import java.util.Objects;
-import java.util.Set;
 import java.util.UUID;
 
-import com.google.common.collect.MapMaker;
 import com.neocat.protocol.ingest.v1.MessageTree;
 
 /**
@@ -20,7 +17,7 @@ final class TraceContext {
     private static final ThreadLocal<TraceContext> LOCAL = new ThreadLocal<>();
 
     // 弱引用不延长已退出线程或已释放异步句柄的树生命周期。
-    private static final Set<TraceContext> ACTIVE = Collections.newSetFromMap(new MapMaker().weakKeys().makeMap());
+    private static final ActiveContextRegistry ACTIVE = new ActiveContextRegistry();
 
     private final NeoCatClient client;
 
@@ -54,6 +51,10 @@ final class TraceContext {
         return context;
     }
 
+    static TraceContext peek() {
+        return LOCAL.get();
+    }
+
     static void clear() {
         TraceContext context = LOCAL.get();
         if (Objects.nonNull(context)) {
@@ -74,7 +75,7 @@ final class TraceContext {
         if (Objects.nonNull(local) && Objects.equals(local.client, client)) {
             clear();
         }
-        for (TraceContext context : ACTIVE) {
+        for (TraceContext context : ACTIVE.snapshot()) {
             if (Objects.equals(context.client, client)) {
                 context.abandon();
             }
@@ -83,6 +84,20 @@ final class TraceContext {
 
     synchronized LocalMessageTree getMessageTree() {
         return tree;
+    }
+
+    synchronized String currentRootMessageId() {
+        if (Objects.nonNull(tree)) {
+            return tree.getRootMessageId();
+        }
+        return Objects.requireNonNullElse(rootMessageId, "");
+    }
+
+    synchronized String[] traceIdsForInjection() {
+        if (Objects.isNull(tree)) {
+            return null;
+        }
+        return new String[] { tree.getRootMessageId(), tree.getMessageId() };
     }
 
     synchronized void attachTrace(String root, String parent) {
@@ -130,10 +145,18 @@ final class TraceContext {
     }
 
     synchronized void abandon() {
+        abandonWithReason(false);
+    }
+
+    private synchronized void abandonWithReason(boolean overflow) {
         if (Objects.nonNull(tree)) {
             reset();
             if (ACTIVE.remove(this)) {
-                client.recordDrop();
+                if (overflow) {
+                    client.recordTreeOverflow();
+                } else {
+                    client.recordAbandoned();
+                }
             }
         }
     }
@@ -155,7 +178,7 @@ final class TraceContext {
             }
         }
         if (nodeCount >= client.maxNodesPerTree()) {
-            abandon();
+            abandonWithReason(true);
             return false;
         }
         nodeCount++;

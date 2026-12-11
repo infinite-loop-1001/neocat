@@ -46,6 +46,7 @@
         <mysql.version>8.4.0</mysql.version>
         <apollo.version>2.4.0</apollo.version>
         <common-apollo.version>1.0.0-SNAPSHOT</common-apollo.version>
+        <neocat-sdk.version>0.1.0-SNAPSHOT</neocat-sdk.version>
     </properties>
 
 
@@ -197,10 +198,15 @@
             <artifactId>spring-security-crypto</artifactId>
         </dependency>
 
-        <!-- 指标观测 -->
+        <!-- 指标观测与自监控（SDK 内部已 shade Protobuf 与内部协议包，与后端自有协议零类冲突） -->
         <dependency>
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-actuator</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>com.neocat</groupId>
+            <artifactId>neocat-client-java-spring</artifactId>
+            <version>${neocat-sdk.version}</version>
         </dependency>
 
         <!-- 测试 -->

@@ -25,8 +25,15 @@
         <spring-boot.version>3.3.13</spring-boot.version>
         <jakarta-servlet.version>6.0.0</jakarta-servlet.version>
         <neocat-client.version>0.1.0-SNAPSHOT</neocat-client.version>
-        <guava.version>33.0.0-jre</guava.version>
         <assertj.version>3.25.3</assertj.version>
+        <slf4j.version>2.0.17</slf4j.version>
+        <feign.version>13.3</feign.version>
+        <spring-data-redis.version>3.3.5</spring-data-redis.version>
+        <spring-kafka.version>3.2.4</spring-kafka.version>
+        <rocketmq.version>4.9.1</rocketmq.version>
+        <logback.version>1.5.18</logback.version>
+        <log4j2.version>2.23.1</log4j2.version>
+        <maven-source-plugin.version>3.3.1</maven-source-plugin.version>
     </properties>
 
     <dependencyManagement>
@@ -54,12 +61,6 @@
             <artifactId>neocat-client-java</artifactId>
             <version>${neocat-client.version}</version>
         </dependency>
-        <!-- 可变空容器与独立集合复制：集合规范（java.md） -->
-        <dependency>
-            <groupId>com.google.guava</groupId>
-            <artifactId>guava</artifactId>
-            <version>${guava.version}</version>
-        </dependency>
         <!-- Spring MVC 的 HandlerInterceptor / InterceptorRegistry：由接入方容器提供，
              不打进本模块的传递依赖，避免替业务锁定 Spring 版本。 -->
         <dependency>
@@ -86,6 +87,56 @@
             <groupId>jakarta.servlet</groupId>
             <artifactId>jakarta.servlet-api</artifactId>
             <version>${jakarta-servlet.version}</version>
+            <scope>provided</scope>
+        </dependency>
+        <!-- 七大生态自动插桩依赖全部为 provided：按业务类路径 @ConditionalOnClass 自动生效，绝不强行传递引入。 -->
+        <dependency>
+            <groupId>org.slf4j</groupId>
+            <artifactId>slf4j-api</artifactId>
+            <version>${slf4j.version}</version>
+            <scope>provided</scope>
+        </dependency>
+        <dependency>
+            <groupId>io.github.openfeign</groupId>
+            <artifactId>feign-core</artifactId>
+            <version>${feign.version}</version>
+            <scope>provided</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.springframework.data</groupId>
+            <artifactId>spring-data-redis</artifactId>
+            <version>${spring-data-redis.version}</version>
+            <scope>provided</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.springframework.kafka</groupId>
+            <artifactId>spring-kafka</artifactId>
+            <version>${spring-kafka.version}</version>
+            <scope>provided</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.apache.rocketmq</groupId>
+            <artifactId>rocketmq-client</artifactId>
+            <version>${rocketmq.version}</version>
+            <scope>provided</scope>
+            <exclusions>
+                <!-- 编码规范强制禁止 Fastjson（含可排除的传递依赖）。 -->
+                <exclusion>
+                    <groupId>com.alibaba</groupId>
+                    <artifactId>fastjson</artifactId>
+                </exclusion>
+            </exclusions>
+        </dependency>
+        <dependency>
+            <groupId>ch.qos.logback</groupId>
+            <artifactId>logback-classic</artifactId>
+            <version>${logback.version}</version>
+            <scope>provided</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.apache.logging.log4j</groupId>
+            <artifactId>log4j-core</artifactId>
+            <version>${log4j2.version}</version>
             <scope>provided</scope>
         </dependency>
         <dependency>
@@ -162,6 +213,21 @@
                         <include>**/*Spec.class</include>
                     </includes>
                 </configuration>
+            </plugin>
+            <!-- 随包生成 -sources.jar，满足内部仓库发布规范。 -->
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-source-plugin</artifactId>
+                <version>${maven-source-plugin.version}</version>
+                <executions>
+                    <execution>
+                        <id>attach-sources</id>
+                        <phase>package</phase>
+                        <goals>
+                            <goal>jar-no-fork</goal>
+                        </goals>
+                    </execution>
+                </executions>
             </plugin>
         </plugins>
     </build>

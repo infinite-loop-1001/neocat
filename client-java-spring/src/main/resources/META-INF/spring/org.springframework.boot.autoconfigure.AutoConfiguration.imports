@@ -1,2 +1,10 @@
 com.neocat.spring.NeoCatSdkConfiguration
 com.neocat.spring.NeoCatWebConfiguration
+com.neocat.spring.NeoCatHeartbeatConfiguration
+com.neocat.spring.feign.NeoCatFeignConfiguration
+com.neocat.spring.sql.NeoCatSqlConfiguration
+com.neocat.spring.redis.NeoCatRedisConfiguration
+com.neocat.spring.kafka.NeoCatKafkaConfiguration
+com.neocat.spring.rocketmq.NeoCatRocketMqConfiguration
+com.neocat.spring.logging.NeoCatLogbackConfiguration
+com.neocat.spring.logging.NeoCatLog4j2Configuration

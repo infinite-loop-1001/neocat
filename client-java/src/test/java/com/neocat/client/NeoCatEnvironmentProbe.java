@@ -1,13 +1,12 @@
 package com.neocat.client;
 
 import java.lang.reflect.Field;
-import java.util.Objects;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
-
-import com.google.common.collect.Lists;
 
 /**
  * 子 JVM 离线探针：实际读取环境变量/JVM 参数，但绝不向 endpoint 发送网络请求。
@@ -63,7 +62,7 @@ public final class NeoCatEnvironmentProbe {
         CountDownLatch start = new CountDownLatch(1);
         CountDownLatch finished = new CountDownLatch(16);
         AtomicReference<Throwable> failure = new AtomicReference<>();
-        List<Thread> threads = Lists.newArrayList();
+        List<Thread> threads = new ArrayList<>();
         for (int i = 0; i < 16; i++) {
             Thread thread = new Thread(() -> {
                 try {

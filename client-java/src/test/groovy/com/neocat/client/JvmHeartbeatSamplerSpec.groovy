@@ -36,6 +36,59 @@ class JvmHeartbeatSamplerSpec extends Specification {
         result.oldGcCount == '0'
         !result.containsKey('fullGcCount')
         JvmHeartbeatSampler.partition('unknown') == null
+        JvmHeartbeatSampler.partition(null) == null
         JvmHeartbeatSampler.collectorKind('ZGC Cycles') == null
+        JvmHeartbeatSampler.collectorKind(null) == null
+    }
+
+    def "识别分代 ZGC、单代 ZGC 与 Shenandoah 的内存池及 STW 停顿收集器"() {
+        expect:
+        JvmHeartbeatSampler.partition('ZGC Young Generation') == 'young'
+        JvmHeartbeatSampler.partition('ZGC Old Generation') == 'old'
+        JvmHeartbeatSampler.partition('ZHeap') == 'old'
+        JvmHeartbeatSampler.partition('Shenandoah') == 'old'
+
+        JvmHeartbeatSampler.collectorKind('ZGC Minor Pauses') == 'young'
+        JvmHeartbeatSampler.collectorKind('ZGC Major Pauses') == 'old'
+        JvmHeartbeatSampler.collectorKind('ZGC Pauses') == 'old'
+        JvmHeartbeatSampler.collectorKind('Shenandoah Pauses') == 'old'
+
+        and: "并发周期收集器不重复叠入 STW 停顿统计"
+        JvmHeartbeatSampler.collectorKind('ZGC Minor Cycles') == null
+        JvmHeartbeatSampler.collectorKind('ZGC Major Cycles') == null
+        JvmHeartbeatSampler.collectorKind('Shenandoah Cycles') == null
+    }
+
+    def "分代 ZGC 采样结果正确区分 young 与 old 内存及停顿计数"() {
+        given:
+        def memory = Stub(MemoryMXBean) { getHeapMemoryUsage() >> new MemoryUsage(0, 500, 800, 1000) }
+        def threads = Stub(ThreadMXBean) { getThreadCount() >> 12 }
+        def youngPool = Stub(MemoryPoolMXBean) {
+            getName() >> 'ZGC Young Generation'; isValid() >> true; getUsage() >> new MemoryUsage(0, 100, 200, 400)
+        }
+        def oldPool = Stub(MemoryPoolMXBean) {
+            getName() >> 'ZGC Old Generation'; isValid() >> true; getUsage() >> new MemoryUsage(0, 400, 600, 600)
+        }
+        def minorPauses = Stub(GarbageCollectorMXBean) {
+            getName() >> 'ZGC Minor Pauses'; getCollectionCount() >> 5; getCollectionTime() >> 3
+        }
+        def majorPauses = Stub(GarbageCollectorMXBean) {
+            getName() >> 'ZGC Major Pauses'; getCollectionCount() >> 2; getCollectionTime() >> 4
+        }
+        def minorCycles = Stub(GarbageCollectorMXBean) {
+            getName() >> 'ZGC Minor Cycles'; getCollectionCount() >> 5; getCollectionTime() >> 90
+        }
+
+        when:
+        def result = JvmHeartbeatSampler.sample(memory, threads, [youngPool, oldPool],
+                [minorPauses, majorPauses, minorCycles])
+
+        then:
+        result.youngUsed == '100'
+        result.oldUsed == '400'
+        result.youngGcCount == '5'
+        result.youngGcTime == '3'
+        result.oldGcCount == '2'
+        result.oldGcTime == '4'
     }
 }

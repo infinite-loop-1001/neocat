@@ -1,10 +1,10 @@
 package com.neocat.client;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.concurrent.TimeUnit;
 
-import com.google.common.collect.Lists;
 import com.neocat.protocol.ingest.v1.Kind;
 
 /**
@@ -13,9 +13,10 @@ import com.neocat.protocol.ingest.v1.Kind;
  * <p>语义对应 PRD 02 §3 与 PRD 03 §7：耗时参与分位；非成功状态派生 Problem 异常类；
  * URL/SQL/CALL/CACHE 超过平台阈值还会派生慢类。
  *
- * <p>**记录过程永不向业务抛异常**：任何内部错误都被吞掉。
+ * <p>实现 {@link AutoCloseable}，{@link #close()} 委托 {@link #complete()} 且不抛受检异常，
+ * 可直接用于 {@code try-with-resources}。**记录过程永不向业务抛异常**。
  */
-public class Transaction extends ClientMessage {
+public class Transaction extends ClientMessage implements AutoCloseable {
 
     /**
      * 成功状态常量，与协议约定一致。
@@ -35,9 +36,13 @@ public class Transaction extends ClientMessage {
 
     private final long start;
 
+    private String downstreamAddress;
+
     private String status;
 
     private Throwable exception;
+
+    private long explicitDuration;
 
     private long duration;
 
@@ -51,10 +56,12 @@ public class Transaction extends ClientMessage {
 
     Transaction(TraceContext context, Kind kind, String type, String name, String downstreamService) {
         super(kind, type, name);
-        this.children = Lists.newArrayList();
+        this.children = new ArrayList<>();
         this.downstreamService = Objects.requireNonNullElse(downstreamService, "");
+        this.downstreamAddress = "";
         this.start = System.nanoTime();
         this.status = SUCCESS;
+        this.explicitDuration = -1L;
         TraceContext started = null;
         try {
             if (Objects.nonNull(context) && context.start(this)) {
@@ -100,6 +107,27 @@ public class Transaction extends ClientMessage {
     }
 
     /**
+     * 附加自定义标签（写入 {@code Node.tags}）；内置键数与值长度保护，避免大文本撑爆单树。
+     */
+    public void addTag(String key, String value) {
+        if (!completed) {
+            putTag(key, value);
+        }
+    }
+
+    /**
+     * 显式指定事务耗时（毫秒），沿用 CAT {@code setDurationInMillis} 语义。
+     *
+     * <p>适用于非当前线程实测耗时的指标型事务（如 MQ 端到端消费延迟）；
+     * 未调用时 {@link #complete()} 按单调时钟自动计时。负值钳位到 0。
+     */
+    public void setDurationInMillis(long durationMs) {
+        if (!completed) {
+            this.explicitDuration = Math.max(0L, durationMs);
+        }
+    }
+
+    /**
      * 完成当前范围；子事务仅退栈，顶层事务结束才将整棵树入队。重复调用无效。
      */
     public void complete() {
@@ -117,6 +145,11 @@ public class Transaction extends ClientMessage {
         }
     }
 
+    @Override
+    public void close() {
+        complete();
+    }
+
     public String getType() {
         return category();
     }
@@ -125,6 +158,7 @@ public class Transaction extends ClientMessage {
         return name();
     }
 
+    @Override
     public String getStatus() {
         return status;
     }
@@ -143,7 +177,9 @@ public class Transaction extends ClientMessage {
 
     void finish() {
         if (!completed) {
-            duration = Math.max(0, TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start));
+            duration = explicitDuration >= 0L
+                    ? explicitDuration
+                    : Math.max(0L, TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start));
             completed = true;
         }
     }
@@ -160,6 +196,16 @@ public class Transaction extends ClientMessage {
 
     String getDownstreamService() {
         return downstreamService;
+    }
+
+    void setDownstreamAddress(String address) {
+        if (!completed) {
+            this.downstreamAddress = Objects.isNull(address) ? "" : address.trim();
+        }
+    }
+
+    String getDownstreamAddress() {
+        return downstreamAddress;
     }
 
     boolean isIncomplete() {

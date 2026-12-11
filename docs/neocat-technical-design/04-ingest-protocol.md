@@ -6,9 +6,9 @@
 |---|---|
 | 方法/路径 | `POST /api/v1/ingest` |
 | Content-Type | `application/x-protobuf` |
-| Content-Encoding | 支持 `gzip`（可选，建议 > 64KB 批次启用） |
+| Content-Encoding | 支持 `gzip`（SDK 超过 `neocat.gzip.threshold.bytes` 默认 64 KiB 且压缩收益为正时自动启用；服务端流式限长解压，上限为 `neocat.ingest.max-batch-bytes`，防 Gzip Bomb） |
 | 协议版本 | 请求体内 `protocol_version`；当前唯一取值 `"1.0"` |
-| 鉴权 | 一期为部署内网可信（`neocat.ingest.auth-token` 可选共享令牌，`X-NC-Token`） |
+| 鉴权 | `neocat.ingest.auth-token` 非空时服务端按常量时间校验 `X-NC-Token`，缺失或无效返回 `401` + `IngestResponse(REJECTED, "20001")`；未配置时内网放行 |
 | 响应 | Protobuf `IngestResponse`；同时镜像 `X-NC-Status` 头便于网关观测 |
 | 幂等 | 由 `message_id` 承担，与 HTTP 层无关 |
 | 重试 | 客户端允许重试；服务端幂等保证不重复统计 |
@@ -34,7 +34,7 @@
 
 **为什么不「两端各存一份」**：CAT 的契约是文本/二进制线格式，漂移只能人工比对；而 Protobuf 的字段号一旦两侧不一致，**不报错、静默解析错位**，数据整体错乱。因此保留**单一 `.proto` 源文件**，两端各自从它生成。
 
-**已知代价（需知情）**：`backend` 与 `client-java` 的工件各自包含一份 `com.neocat.protocol.ingest.v1.*` 类。二者是独立部署单元（服务端进程 / 业务方依赖的 SDK），不会同时进入同一类路径；但若有工程**同时**依赖 `neocat-backend` 与 `neocat-client-java`，将出现重复类。
+**依赖隔离与自监控兼容**：`client-java` 打包阶段通过 `maven-shade-plugin`（`<minimizeJar>true</minimizeJar>` + `dependency-reduced-pom.xml`）将 `com.google.protobuf.*` 与内部协议类 `com.neocat.protocol.ingest.v1.*` 重定位至 `com.neocat.client.shaded.*`，同时移除 Guava 依赖，实现对外**零三方运行时传递依赖**；`neocat-backend` 引入 `neocat-client-java-spring` 做自监控时与后端原生协议类及 Spring Modulith 模块边界零冲突。源码目录 `target/generated-sources/protobuf/java` 保持未重定位生成物，不影响 §2.1 漂移比对。
 
 **如何防止漂移**：两端生成物可逐字节比对——见 §2.1。
 
@@ -244,6 +244,7 @@ Protobuf v1 的 `code` 字段仍为 `string`：异常编号写为十进制数字
 | 202 | `DUPLICATE` | `DUPLICATE` | 视为成功，不重试 |
 | 202 | `DROPPED` | `QUEUE_FULL` | 视为成功，**不重试**（不补算） |
 | 400 | `REJECTED` | `60001`（UNSUPPORTED_VERSION）/ `60002`（MALFORMED_TREE）/ `60004`（BATCH_TOO_LARGE）/ `60003`（TREE_TOO_LARGE） | 修正后重试 |
+| 401 | `REJECTED` | `20001`（UNAUTHENTICATED） | 检查 `X-NC-Token` 配置，**不重试** |
 | 409 | `REJECTED` | `60006`（ID_CONFLICT） | **不重试**，说明同 ID 内容漂移 |
 | 422 | `REJECTED` | `60005`（TREE_EXPIRED） | **不重试**，说明时钟或积压异常 |
 | 503 | `REJECTED` | `PLATFORM_INITIALIZING` | 退避重试 |
@@ -302,7 +303,10 @@ SDK 首次调用记录或观测 API 时主动读取配置，无需创建/注入 
 | `neocat.instance.id` | `NEOCAT_INSTANCE_ID` | 本机 IP；无法解析时 `unknown` |
 | `neocat.token` | `NEOCAT_TOKEN` | 空 |
 | `neocat.queue.capacity` | `NEOCAT_QUEUE_CAPACITY` | `10000` |
-| `neocat.batch.size` | `NEOCAT_BATCH_SIZE` | `100` |
+| `neocat.max.nodes.per.tree` | `NEOCAT_MAX_NODES_PER_TREE` | `2000` |
+| `neocat.batch.size` | `NEOCAT_BATCH_SIZE` | `100`（上限 200） |
+| `neocat.max.batch.bytes` | `NEOCAT_MAX_BATCH_BYTES` | `786432`（768 KiB） |
+| `neocat.gzip.threshold.bytes` | `NEOCAT_GZIP_THRESHOLD_BYTES` | `65536`（64 KiB） |
 | `neocat.flush.interval.millis` | `NEOCAT_FLUSH_INTERVAL_MILLIS` | `1000` |
 | `neocat.send.timeout.millis` | `NEOCAT_SEND_TIMEOUT_MILLIS` | `3000` |
 
@@ -371,13 +375,13 @@ Event/Metric/Heartbeat 作为原子消息挂到栈顶；无事务时独立成树
 
 | 项 | 要求 |
 |---|---|
-| 发送失败 | **不抛业务异常**，本地丢弃并计数 |
-| 队列满 | 丢弃，`NeoCat.dropped()` 可观测 |
-| 刷新线程 | 单守护线程，批次 + 定时双触发 |
-| 幂等 | `message_id` 由 SDK 生成（`service-instance-uuid`） |
+| 发送失败 | **不抛业务异常**，本地丢弃并计数（`NeoCat.stats()` 可观测，后台线程 60s 窗限流输出脱敏 `WARN`） |
+| 队列满 | 丢弃，`NeoCat.dropped()` / `NeoCat.stats()` 可观测 |
+| 刷新线程 | 单守护线程，队列达 `batchSize` 立即唤醒 + 定时兜底双触发；发送与停机均按树数（≤200）和字节数（≤`maxBatchBytes`）双维度切批 |
+| 幂等 | `message_id` 由 SDK 生成（`service-uuid`） |
 | Trace 关联 | 业务需传入上游 `rootMessageId` / `parentMessageId`，SDK 提供 `NeoCat.attachTrace(root, parent)` |
 | 停机 | `shutdown(timeout)` 尽力发送，超时放弃；无参版本用 `sendTimeoutMillis` 作上限 |
-| 传输 | `HttpMessageSender`（JDK `HttpClient`）：`POST` + `application/x-protobuf`，令牌走 `X-NC-Token`，非 2xx / 网络失败抛异常由 SDK 吞掉；**不重试** |
+| 传输 | `HttpMessageSender`（JDK `HttpClient`）：`POST` + `application/x-protobuf`，超阈值自动 `Content-Encoding: gzip`，令牌走 `X-NC-Token`，解析 `IngestResponse` 回执；非 2xx / 网络失败抛异常由 SDK 吞掉并计数；**不重试** |
 
 `NeoCat.init(config, sender)` 供自定义传输使用；另有显式覆盖 service/instance 的重载。
 `ClientConfig` 是不可变配置类（Lombok `@Builder` 构建），初始化时取一次性快照，
@@ -422,7 +426,18 @@ neocat.web.exclude-patterns=/actuator/**,/error,/favicon.ico
 | 自动装配 | 条件 | 作用 |
 |---|---|---|
 | `NeoCatSdkConfiguration` | Spring 应用启动 | 注册 JVM 关闭钩子，调用静态 `NeoCat.shutdown()` |
-| `NeoCatWebConfiguration` | Servlet Web 应用，`neocat.web.enabled=true`（默认） | 注册直接调用静态 `NeoCat` API 的 `NeoCatWebInterceptor` |
+| `NeoCatWebConfiguration` | Servlet Web 应用，`neocat.web.enabled=true`（默认） | 注册 `NeoCatWebInterceptor`（路由模板命名、入站 `extractTrace`、可选 SLF4J MDC `neocat.traceId`） |
+| `NeoCatHeartbeatConfiguration` | `neocat.heartbeat.enabled=true`（默认） | 后台守护线程定时触发 `NeoCat.logJvmHeartbeat()`（默认 60s） |
+| `NeoCatFeignConfiguration` | 类路径存在 `feign.Client` 且开启 | 代理 OpenFeign `Client`，生成 `REMOTE_CALL` 并 `injectTrace` |
+| `NeoCatSqlConfiguration` | 类路径存在 `javax.sql.DataSource` 且开启 | CAT 风格 JDBC 代理 + SQL 归一化 + `SQL.Method` / `SQL.Database` 子事件 |
+| `NeoCatRedisConfiguration` | 类路径存在 `RedisConnectionFactory` 且开启 | 代理 Redis 连接，记录 `TRANSACTION("CACHE", "Redis.<CMD>")` |
+| `NeoCatKafkaConfiguration` | 类路径存在 `spring-kafka` 且开启 | 生产 `Kafka.Producer`（`<topic>`），消费 `Kafka.Consumer` / `Kafka.Latency`（`<topic>:<group>`） |
+| `NeoCatRocketMqConfiguration` | 类路径存在 `rocketmq-client` 且开启 | 挂载收发 Hook，生产 `<topic>`、消费与延迟 `<topic>:<group>` |
+| `NeoCatLogbackConfiguration` / `NeoCatLog4j2Configuration` | 类路径存在对应日志框架且开启 | 自动挂载错误日志 Appender（仅 `ERROR`/`FATAL`，双重防递归守卫，免疫 `com.neocat.*`） |
+
+**构建与发布规范**：
+- `client-java` 与 `client-java-spring` 保持独立 POM，分别通过 `-f` 构建（先安装 `client-java`，再构建 `client-java-spring`），打包阶段均附带 `-sources.jar`。正式发版须遵循 SemVer（禁止生产依赖 `SNAPSHOT`）。
+- **自监控接入（`neocat-backend`）**：后端已在 `backend/pom.xml` 引入 `neocat-client-java-spring`，并在 `backend/src/main/resources/application.properties` 配置防递归边界：`neocat.web.exclude-patterns` 排除 `/api/v1/ingest` 与 `/api/v1/ingest/**`，`neocat.instrumentation.sql.enabled=false` 避免 ClickHouse 落库与定时锁线程自激循环。现场开启自监控只需在启动命令提供 `NEOCAT_ENDPOINT`、`NEOCAT_SERVICE_NAME`、`NEOCAT_INSTANCE_ID`（及可选 `NEOCAT_TOKEN`）；未配置时 SDK 自动降级为 no-op。
 
 拦截器与手写打点的等价关系：
 
@@ -444,7 +459,7 @@ try {
 - **只记一次**：只在 `REQUEST` 分发上建 Transaction；异步与错误页转发沿用同一实例。
 - **不改结果**：拦截器不改写响应、不吞业务异常；记录自身的异常一律吞掉。
 - **失败判定**：异常冒泡到 MVC 时按异常；异常已被 `@ExceptionHandler` 消化时按响应码 ≥ 400。
-- **名字不含查询串**：查询串可能带令牌，也会把同一端点拆成多个统计名。
+- **路由模板命名**：优先使用 Spring MVC 的 `HandlerMapping.BEST_MATCHING_PATTERN_ATTRIBUTE`（如 `GET /api/orgs/{id}`）防路径参数高基数，未命中时回退为不含查询串的请求 URI。
 - **Trace 清理**：完成回调与异步移交时清理当前线程的 Trace；不自行引入未约定的 Trace 请求头。
 - **关闭钩子**：JVM 退出或 Spring 上下文销毁时尽力 flush；上下文销毁时移除自身 JVM 钩子，避免重复注册泄漏。
 - 业务需要补充子节点时，用 `NeoCatWebInterceptor.currentTransaction(request)` 取当前记录。

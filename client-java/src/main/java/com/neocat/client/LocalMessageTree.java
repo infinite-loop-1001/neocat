@@ -1,9 +1,12 @@
 package com.neocat.client;
 
 import java.util.ArrayDeque;
+import java.util.Collections;
 import java.util.Deque;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Objects;
+import java.util.Set;
 
 import com.neocat.protocol.ingest.v1.ExceptionInfo;
 import com.neocat.protocol.ingest.v1.Kind;
@@ -16,6 +19,14 @@ import com.neocat.protocol.ingest.v1.RemoteCall;
  * 对应 CAT MessageTree：只保存元信息与根消息，不管理事务栈或完成状态。
  */
 final class LocalMessageTree {
+
+    static final int MAX_CAUSE_DEPTH = 5;
+
+    static final int MAX_STACK_TRACE_CHARS = 8192;
+
+    static final int MAX_EXCEPTION_MESSAGE_CHARS = 1024;
+
+    private static final String TRUNCATED_SUFFIX = "\n... (truncated)";
 
     private final String service;
 
@@ -35,6 +46,14 @@ final class LocalMessageTree {
         this.messageId = Objects.requireNonNull(messageId);
         this.rootMessageId = root.isBlank() ? messageId : root;
         this.parentMessageId = Objects.requireNonNull(parent);
+    }
+
+    String getMessageId() {
+        return messageId;
+    }
+
+    String getRootMessageId() {
+        return rootMessageId;
     }
 
     ClientMessage getMessage() {
@@ -82,21 +101,19 @@ final class LocalMessageTree {
                 .setName(Objects.requireNonNullElse(message.name(), ""))
                 .setStatus(Objects.requireNonNullElse(message.getStatus(), Transaction.SUCCESS))
                 .setTimestamp(message.getTimestamp()).setParentNodeId(parentNodeId);
+        if (message.hasTags()) {
+            node.putAllTags(message.getTags());
+        }
         if (message instanceof Transaction transaction) {
             node.setDurationMs(transaction.getDuration());
             Throwable exception = transaction.getException();
             if (Objects.nonNull(exception)) {
-                StringBuilder stack = new StringBuilder();
-                for (StackTraceElement element : exception.getStackTrace()) {
-                    stack.append("\tat ").append(element).append('\n');
-                }
-                node.setException(ExceptionInfo.newBuilder().setExceptionName(exception.getClass().getName())
-                        .setExceptionMessage(Objects.requireNonNullElse(exception.getMessage(), ""))
-                        .setStackTrace(stack.toString()).build());
+                node.setException(buildExceptionInfo(exception));
             }
             if (Objects.equals(message.getKind(), Kind.REMOTE_CALL)) {
                 node.setRemoteCall(RemoteCall.newBuilder()
                         .setDownstreamService(transaction.getDownstreamService())
+                        .setDownstreamAddress(transaction.getDownstreamAddress())
                         .setCallType(Objects.requireNonNullElse(transaction.getType(), ""))
                         .setStatus(node.getStatus()).build());
             }
@@ -104,6 +121,10 @@ final class LocalMessageTree {
                 node.putTags("neocat.incomplete", "true");
             }
         } else if (message instanceof AtomicMessage atomic) {
+            Throwable exception = atomic.getException();
+            if (Objects.nonNull(exception)) {
+                node.setException(buildExceptionInfo(exception));
+            }
             if (Objects.equals(message.getKind(), Kind.METRIC)) {
                 node.setMetric(MetricValue.newBuilder().setName(node.getName())
                         .setValue(atomic.getValue()).putAllLabels(atomic.getValues()).build());
@@ -112,6 +133,74 @@ final class LocalMessageTree {
             }
         }
         return node.build();
+    }
+
+    private static ExceptionInfo buildExceptionInfo(Throwable root) {
+        String message = ClientMessage.truncate(
+                Objects.requireNonNullElse(root.getMessage(), ""), MAX_EXCEPTION_MESSAGE_CHARS);
+        return ExceptionInfo.newBuilder()
+                .setExceptionName(root.getClass().getName())
+                .setExceptionMessage(message)
+                .setStackTrace(formatStackTrace(root))
+                .build();
+    }
+
+    private static String formatStackTrace(Throwable root) {
+        StringBuilder stack = new StringBuilder();
+        Set<Throwable> visited = Collections.newSetFromMap(new IdentityHashMap<>());
+        Throwable current = root;
+        int depth = 0;
+        boolean truncated = false;
+        while (Objects.nonNull(current) && visited.add(current)) {
+            if (depth > 0) {
+                if (!appendWithinLimit(stack, "Caused by: " + current.getClass().getName()
+                        + formatMessageSuffix(current) + '\n')) {
+                    truncated = true;
+                    break;
+                }
+            }
+            for (StackTraceElement element : current.getStackTrace()) {
+                if (!appendWithinLimit(stack, "\tat " + element + '\n')) {
+                    truncated = true;
+                    break;
+                }
+            }
+            if (truncated) {
+                break;
+            }
+            Throwable next = current.getCause();
+            if (Objects.nonNull(next) && depth >= MAX_CAUSE_DEPTH) {
+                appendWithinLimit(stack, "... (cause depth limit reached)\n");
+                break;
+            }
+            current = next;
+            depth++;
+        }
+        if (truncated) {
+            stack.append(TRUNCATED_SUFFIX);
+        }
+        return stack.toString();
+    }
+
+    private static String formatMessageSuffix(Throwable error) {
+        String message = error.getMessage();
+        if (Objects.isNull(message) || message.isBlank()) {
+            return "";
+        }
+        return ": " + ClientMessage.truncate(message, MAX_EXCEPTION_MESSAGE_CHARS);
+    }
+
+    private static boolean appendWithinLimit(StringBuilder builder, String line) {
+        int remaining = MAX_STACK_TRACE_CHARS - builder.length();
+        if (remaining <= 0) {
+            return false;
+        }
+        if (line.length() <= remaining) {
+            builder.append(line);
+            return true;
+        }
+        builder.append(line, 0, remaining);
+        return false;
     }
 
     /**

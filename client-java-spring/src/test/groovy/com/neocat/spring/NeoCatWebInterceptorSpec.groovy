@@ -3,13 +3,13 @@ package com.neocat.spring
 import com.neocat.client.ClientConfig
 import com.neocat.client.MessageSender
 import com.neocat.client.NeoCat
+import com.neocat.client.TraceHeaders
 import com.neocat.client.Transaction
-import com.neocat.protocol.ingest.v1.IngestRequest
-import com.neocat.protocol.ingest.v1.Kind
-import com.neocat.protocol.ingest.v1.MessageTree
 import jakarta.servlet.DispatcherType
+import org.slf4j.MDC
 import org.springframework.mock.web.MockHttpServletRequest
 import org.springframework.mock.web.MockHttpServletResponse
+import org.springframework.web.servlet.HandlerMapping
 import spock.lang.Specification
 
 import java.util.concurrent.CopyOnWriteArrayList
@@ -39,7 +39,7 @@ class NeoCatWebInterceptorSpec extends Specification {
         return ClientConfig.builder().queueCapacity(1000).flushIntervalMillis(20L).build()
     }
 
-    private List<MessageTree> treesAfterFlush() {
+    private List<Object> treesAfterFlush() {
         NeoCat.awaitFlush(2000)
         return sender.trees()
     }
@@ -56,7 +56,7 @@ class NeoCatWebInterceptorSpec extends Specification {
         then:
         def nodes = treesAfterFlush()*.getNodes(0)
         nodes.size() == 1
-        nodes[0].kind == Kind.TRANSACTION
+        nodes[0].kind == TestIngestDecoder.kind('TRANSACTION')
         nodes[0].category == "URL"
         nodes[0].name == "POST /orders"
         nodes[0].status == Transaction.SUCCESS
@@ -74,6 +74,19 @@ class NeoCatWebInterceptorSpec extends Specification {
 
         then:
         treesAfterFlush()[0].getNodes(0).name == "GET /orders"
+    }
+
+    def "优先采用 Spring MVC 路由模板属性作为记录名，避免路径参数高基数"() {
+        given:
+        def request = new MockHttpServletRequest("GET", "/api/orgs/987654321")
+        request.setAttribute(HandlerMapping.BEST_MATCHING_PATTERN_ATTRIBUTE, "/api/orgs/{id}")
+
+        when:
+        interceptor.preHandle(request, new MockHttpServletResponse(), new Object())
+        interceptor.afterCompletion(request, new MockHttpServletResponse(), new Object(), null)
+
+        then:
+        treesAfterFlush()[0].getNodes(0).name == "GET /api/orgs/{id}"
     }
 
     def "业务异常置失败并携带异常名"() {
@@ -316,6 +329,56 @@ class NeoCatWebInterceptorSpec extends Specification {
         trees.find { it.getNodes(0).name == 'GET /next' }.nodesList*.name == ['GET /next', 'next-event']
     }
 
+    def 'preHandle 自动提取上游 Trace 头并同步写入 SLF4J MDC，结束后恢复原值'() {
+        given:
+        MDC.put(NeoCatWebInterceptor.DEFAULT_MDC_TRACE_ID_KEY, 'pre-existing-mdc')
+        def request = new MockHttpServletRequest('GET', '/orders/42')
+        request.setAttribute(HandlerMapping.BEST_MATCHING_PATTERN_ATTRIBUTE, '/orders/{id}')
+        request.addHeader(TraceHeaders.ROOT_ID, 'upstream-root-99')
+        request.addHeader(TraceHeaders.PARENT_ID, 'upstream-parent-88')
+        def response = new MockHttpServletResponse()
+
+        when:
+        interceptor.preHandle(request, response, new Object())
+        String mdcDuringRequest = MDC.get(NeoCatWebInterceptor.DEFAULT_MDC_TRACE_ID_KEY)
+        interceptor.afterCompletion(request, response, new Object(), null)
+        String mdcAfterRequest = MDC.get(NeoCatWebInterceptor.DEFAULT_MDC_TRACE_ID_KEY)
+
+        then:
+        mdcDuringRequest == 'upstream-root-99'
+        mdcAfterRequest == 'pre-existing-mdc'
+        def trees = treesAfterFlush()
+        trees.size() == 1
+        trees[0].rootMessageId == 'upstream-root-99'
+        trees[0].parentMessageId == 'upstream-parent-88'
+        trees[0].getNodes(0).name == 'GET /orders/{id}'
+
+        cleanup:
+        MDC.remove(NeoCatWebInterceptor.DEFAULT_MDC_TRACE_ID_KEY)
+    }
+
+    def '关闭 MDC 开关时不写入 SLF4J MDC'() {
+        given:
+        MDC.remove(NeoCatWebInterceptor.DEFAULT_MDC_TRACE_ID_KEY)
+        def noMdc = new NeoCatWebInterceptor('URL', [], false, NeoCatWebInterceptor.DEFAULT_MDC_TRACE_ID_KEY)
+        def request = new MockHttpServletRequest('GET', '/ping')
+        request.addHeader(TraceHeaders.ROOT_ID, 'root-no-mdc')
+        def response = new MockHttpServletResponse()
+
+        when:
+        noMdc.preHandle(request, response, new Object())
+        String during = MDC.get(NeoCatWebInterceptor.DEFAULT_MDC_TRACE_ID_KEY)
+        noMdc.afterCompletion(request, response, new Object(), null)
+
+        then:
+        during == null
+    }
+
+    def 'Spring 适配层类路径不携带 Guava 依赖'() {
+        expect:
+        this.class.classLoader.getResource('com/google/common') == null
+    }
+
     /** 收集 payload 的发送替身。 */
     static final class CollectingSender implements MessageSender {
 
@@ -326,8 +389,8 @@ class NeoCatWebInterceptorSpec extends Specification {
             payloads << payload
         }
 
-        List<MessageTree> trees() {
-            return payloads.collect { IngestRequest.parseFrom(it) }.collectMany { it.treesList }
+        List<Object> trees() {
+            return TestIngestDecoder.parseTrees(payloads)
         }
     }
 }

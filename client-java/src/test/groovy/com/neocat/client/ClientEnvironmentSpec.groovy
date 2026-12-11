@@ -16,6 +16,7 @@ class ClientEnvironmentSpec extends Specification {
                 NEOCAT_ENDPOINT: 'http://neocat.example/api/v1/ingest',
                 NEOCAT_SERVICE_NAME: 'neocat', NEOCAT_INSTANCE_ID: 'node-1', NEOCAT_TOKEN: 'secret',
                 NEOCAT_QUEUE_CAPACITY: '123', NEOCAT_BATCH_SIZE: '7', NEOCAT_MAX_NODES_PER_TREE: '345',
+                NEOCAT_MAX_BATCH_BYTES: '524288', NEOCAT_GZIP_THRESHOLD_BYTES: '32768',
                 NEOCAT_FLUSH_INTERVAL_MILLIS: '50', NEOCAT_SEND_TIMEOUT_MILLIS: '200'])
 
         then:
@@ -26,6 +27,8 @@ class ClientEnvironmentSpec extends Specification {
         config.queueCapacity() == 123
         config.maxNodesPerTree() == 345
         config.batchSize() == 7
+        config.maxBatchBytes() == 524_288
+        config.gzipThresholdBytes() == 32_768
         config.flushIntervalMillis() == 50
         config.sendTimeoutMillis() == 200
     }
@@ -67,6 +70,8 @@ class ClientEnvironmentSpec extends Specification {
         config.queueCapacity() == 10_000
         config.maxNodesPerTree() == 2000
         config.batchSize() == 100
+        config.maxBatchBytes() == ClientConfig.DEFAULT_MAX_BATCH_BYTES
+        config.gzipThresholdBytes() == ClientConfig.DEFAULT_GZIP_THRESHOLD_BYTES
         config.flushIntervalMillis() == 1000
         config.sendTimeoutMillis() == 3000
     }
@@ -74,11 +79,14 @@ class ClientEnvironmentSpec extends Specification {
     def "非法、非正数和溢出数值回退默认值 #value"() {
         when:
         def config = read([:], [NEOCAT_QUEUE_CAPACITY: value, NEOCAT_BATCH_SIZE: value, NEOCAT_MAX_NODES_PER_TREE: value,
+                               NEOCAT_MAX_BATCH_BYTES: value, NEOCAT_GZIP_THRESHOLD_BYTES: value,
                                NEOCAT_FLUSH_INTERVAL_MILLIS: value, NEOCAT_SEND_TIMEOUT_MILLIS: value])
 
         then:
         config.queueCapacity() == 10_000
         config.batchSize() == 100
+        config.maxBatchBytes() == ClientConfig.DEFAULT_MAX_BATCH_BYTES
+        config.gzipThresholdBytes() == ClientConfig.DEFAULT_GZIP_THRESHOLD_BYTES
         config.flushIntervalMillis() == 1000
         config.sendTimeoutMillis() == 3000
         config.maxNodesPerTree() == 2000

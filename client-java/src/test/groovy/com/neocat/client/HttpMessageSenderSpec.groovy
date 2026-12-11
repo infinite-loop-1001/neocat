@@ -1,9 +1,13 @@
 package com.neocat.client
 
+import com.neocat.protocol.ingest.v1.IngestResponse
+import com.neocat.protocol.ingest.v1.Status
 import com.sun.net.httpserver.HttpServer
 import spock.lang.Specification
 
+import java.nio.charset.StandardCharsets
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.zip.GZIPInputStream
 
 
 /**
@@ -17,15 +21,23 @@ class HttpMessageSenderSpec extends Specification {
     HttpServer server
     final List<Map> received = new CopyOnWriteArrayList<>()
     int status = 202
+    byte[] responseBody = new byte[0]
 
     def setup() {
         server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0)
         server.createContext("/api/v1/ingest") { exchange ->
             received << [method  : exchange.requestMethod,
                          type    : exchange.requestHeaders.getFirst("Content-Type"),
+                         encoding: exchange.requestHeaders.getFirst("Content-Encoding"),
                          token   : exchange.requestHeaders.getFirst("X-NC-Token"),
-                         payload : exchange.requestBody.bytes.toList()]
-            exchange.sendResponseHeaders(status, -1)
+                         payload : exchange.requestBody.bytes]
+            if (responseBody.length > 0) {
+                exchange.responseHeaders.add("Content-Type", "application/x-protobuf")
+                exchange.sendResponseHeaders(status, responseBody.length)
+                exchange.responseBody.write(responseBody)
+            } else {
+                exchange.sendResponseHeaders(status, -1)
+            }
             exchange.close()
         }
         server.start()
@@ -50,7 +62,8 @@ class HttpMessageSenderSpec extends Specification {
         received.size() == 1
         received[0].method == "POST"
         received[0].type == "application/x-protobuf"
-        received[0].payload == [1, 2, 3, 4, 5]
+        received[0].encoding == null
+        received[0].payload.toList() == [1, 2, 3, 4, 5]
     }
 
     def "令牌非空时携带 X-NC-Token"() {
@@ -103,5 +116,67 @@ class HttpMessageSenderSpec extends Specification {
 
         then:
         thrown(UncheckedIOException)
+    }
+
+    def "负载超过 gzipThresholdBytes 且压缩收益为正时自动 Gzip 压缩并携带 Content-Encoding"() {
+        given:
+        byte[] raw = ("neocat-compressible-payload-" * 200).getBytes(StandardCharsets.UTF_8)
+        def sender = new HttpMessageSender(endpoint(), "", 2000L, 128)
+
+        when:
+        sender.send(raw)
+
+        then:
+        received.size() == 1
+        received[0].encoding == "gzip"
+        received[0].payload.length < raw.length
+        def decompressed = new GZIPInputStream(new ByteArrayInputStream(received[0].payload)).bytes
+        decompressed == raw
+    }
+
+    def "202 响应体包含 IngestResponse 时解析服务端丢弃计数与状态码"() {
+        given:
+        responseBody = IngestResponse.newBuilder()
+                .setStatus(Status.DROPPED)
+                .setCode("QUEUE_FULL")
+                .setAcceptedTrees(1)
+                .setDroppedTrees(4)
+                .build()
+                .toByteArray()
+        def sender = new HttpMessageSender(endpoint(), "", 2000L)
+
+        when:
+        def result = sender.sendDetailed([1, 2, 3] as byte[])
+
+        then:
+        result.httpStatus == 202
+        result.status == Status.DROPPED
+        result.code == "QUEUE_FULL"
+        result.acceptedTrees == 1
+        result.droppedTrees == 4
+    }
+
+    def "401 拒绝响应解析 IngestResponse 状态与错误码并抛 IngestSendException"() {
+        given:
+        status = 401
+        responseBody = IngestResponse.newBuilder()
+                .setStatus(Status.REJECTED)
+                .setCode("20001")
+                .setMessage("上报令牌缺失或无效")
+                .build()
+                .toByteArray()
+        def sender = new HttpMessageSender(endpoint(), "wrong-secret", 2000L)
+
+        when:
+        sender.send([1, 2] as byte[])
+
+        then:
+        def error = thrown(IngestSendException)
+        error.httpStatus == 401
+        error.status == Status.REJECTED
+        error.code == "20001"
+        error.message.contains("401")
+        error.message.contains("20001")
+        !error.message.contains("wrong-secret")
     }
 }

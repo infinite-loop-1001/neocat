@@ -3,11 +3,10 @@ package com.neocat.spring
 import com.neocat.client.ClientConfig
 import com.neocat.client.MessageSender
 import com.neocat.client.NeoCat
-import com.neocat.protocol.ingest.v1.IngestRequest
-import com.neocat.protocol.ingest.v1.MessageTree
 import org.springframework.test.web.servlet.MockMvc
 import org.springframework.test.web.servlet.setup.MockMvcBuilders
 import org.springframework.web.bind.annotation.GetMapping
+import org.springframework.web.bind.annotation.PathVariable
 import org.springframework.web.bind.annotation.RestController
 import org.springframework.web.servlet.HandlerInterceptor
 import org.springframework.web.servlet.config.annotation.InterceptorRegistry
@@ -47,7 +46,7 @@ class NeoCatWebMvcSpec extends Specification {
         NeoCat.shutdown(300)
     }
 
-    private List<MessageTree> trees() {
+    private List<Object> trees() {
         NeoCat.awaitFlush(3000)
         return sender.trees()
     }
@@ -90,6 +89,17 @@ class NeoCatWebMvcSpec extends Specification {
         trees().isEmpty()
     }
 
+    def "带路径参数的路由收敛为统一模板名"() {
+        when:
+        mvc.perform(get("/orders/1001"))
+        mvc.perform(get("/orders/2002"))
+
+        then:
+        def nodes = trees()*.getNodes(0)
+        nodes.size() == 2
+        nodes*.name == ["GET /orders/{id}", "GET /orders/{id}"]
+    }
+
     /** 最小控制器：正常返回与抛异常各一条。 */
     @RestController
     static class OrdersController {
@@ -97,6 +107,11 @@ class NeoCatWebMvcSpec extends Specification {
         @GetMapping("/orders")
         String orders() {
             return "ok"
+        }
+
+        @GetMapping("/orders/{id}")
+        String orderById(@PathVariable("id") String id) {
+            return id
         }
 
         @GetMapping("/orders/boom")
@@ -120,8 +135,8 @@ class NeoCatWebMvcSpec extends Specification {
             payloads << payload
         }
 
-        List<MessageTree> trees() {
-            return payloads.collect { IngestRequest.parseFrom(it) }.collectMany { it.treesList }
+        List<Object> trees() {
+            return TestIngestDecoder.parseTrees(payloads)
         }
     }
 

@@ -27,6 +27,15 @@ public final class ClientConfig {
     /** 单批发送的默认树数上限。 */
     public static final int DEFAULT_BATCH_SIZE = 100;
 
+    /** 单批发送的协议树数硬上限（对齐服务端默认上限 200）。 */
+    public static final int MAX_TREES_PER_BATCH = 200;
+
+    /** 单批序列化字节数默认上限（768 KiB，预留服务端 1 MiB 缓冲）。 */
+    public static final int DEFAULT_MAX_BATCH_BYTES = 768 * 1024;
+
+    /** 启用 Gzip 压缩的默认负载阈值（64 KiB）。 */
+    public static final int DEFAULT_GZIP_THRESHOLD_BYTES = 64 * 1024;
+
     /** 默认刷新间隔（毫秒）。 */
     public static final long DEFAULT_FLUSH_INTERVAL_MILLIS = 1000L;
 
@@ -41,6 +50,12 @@ public final class ClientConfig {
 
     /** 单批发送的树数上限。 */
     private final int batchSize;
+
+    /** 单批序列化字节数上限。 */
+    private final int maxBatchBytes;
+
+    /** 触发 Gzip 压缩的负载字节阈值。 */
+    private final int gzipThresholdBytes;
 
     /** 定时刷新间隔（毫秒）。 */
     private final long flushIntervalMillis;
@@ -67,6 +82,7 @@ public final class ClientConfig {
      */
     @Builder
     ClientConfig(int queueCapacity, int maxNodesPerTree, int batchSize,
+                 int maxBatchBytes, int gzipThresholdBytes,
                  long flushIntervalMillis, long sendTimeoutMillis, String token,
                  String endpoint, String serviceName, String instanceId) {
         if (queueCapacity < 1) {
@@ -75,6 +91,8 @@ public final class ClientConfig {
         this.queueCapacity = queueCapacity;
         this.maxNodesPerTree = positive(maxNodesPerTree, DEFAULT_MAX_NODES_PER_TREE);
         this.batchSize = positive(batchSize, DEFAULT_BATCH_SIZE);
+        this.maxBatchBytes = positive(maxBatchBytes, DEFAULT_MAX_BATCH_BYTES);
+        this.gzipThresholdBytes = positive(gzipThresholdBytes, DEFAULT_GZIP_THRESHOLD_BYTES);
         this.flushIntervalMillis = positive(flushIntervalMillis, DEFAULT_FLUSH_INTERVAL_MILLIS);
         this.sendTimeoutMillis = positive(sendTimeoutMillis, DEFAULT_SEND_TIMEOUT_MILLIS);
         this.token = Objects.requireNonNullElse(token, "");
