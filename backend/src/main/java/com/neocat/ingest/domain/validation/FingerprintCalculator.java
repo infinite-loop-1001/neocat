@@ -44,6 +44,7 @@ public class FingerprintCalculator {
         StringBuilder sb = new StringBuilder(512);
         sb.append(safe(tree.getServiceName())).append(FIELD_SEP);
         sb.append(safe(tree.getInstanceId())).append(FIELD_SEP);
+        sb.append(safe(tree.getCallerNodeId())).append(FIELD_SEP);
         sb.append(safe(tree.getParentMessageId())).append(FIELD_SEP);
         sb.append(tree.getTreeTimestamp()).append(RECORD_SEP);
 

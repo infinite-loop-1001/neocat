@@ -62,11 +62,11 @@ public final class AnalysisFixtures {
         return treeWithTimes(service, instance, timestamp, List.of(hbNode));
     }
 
-    /** 上游服务对下游发起一次远程调用。 */
+    /** 上游服务对下游发起一次远程调用（作为带下游元信息的 TRANSACTION）。 */
     public static MessageTree remoteCallTree(String service, String instance, long timestamp,
                                              String downstream, String callType, String status, long durationMs) {
         RemoteCallValue call = new RemoteCallValue(downstream, "10.9.9.9", callType, status);
-        RawNode callNode = new RawNode("n-1", NodeKind.REMOTE_CALL, callType, downstream, status, timestamp,
+        RawNode callNode = new RawNode("n-1", NodeKind.TRANSACTION, "CALL", downstream, status, timestamp,
                 durationMs, null, null, null, call, null, Maps.newHashMap());
         return treeWithTimes(service, instance, timestamp, List.of(callNode));
     }

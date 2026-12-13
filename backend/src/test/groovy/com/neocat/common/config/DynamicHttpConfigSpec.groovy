@@ -94,7 +94,8 @@ class DynamicHttpConfigSpec extends Specification {
         controller.trace('one')
 
         then:
-        1 * assembler.assemble('one', _ as Instant, Duration.ofDays(7)) >> new AssemblyResult(null, false, true)
+        1 * assembler.assemble('one', _ as Instant, Duration.ofDays(7)) >>
+                new AssemblyResult('one', null, [], 0, 0, false, false, true)
         thrown(ResourceNotFoundException)
 
         when:
@@ -102,7 +103,8 @@ class DynamicHttpConfigSpec extends Specification {
         controller.trace('two')
 
         then:
-        1 * assembler.assemble('two', _ as Instant, Duration.ofDays(2)) >> new AssemblyResult(null, false, true)
+        1 * assembler.assemble('two', _ as Instant, Duration.ofDays(2)) >>
+                new AssemblyResult('two', null, [], 0, 0, false, false, true)
         thrown(ResourceNotFoundException)
     }
 

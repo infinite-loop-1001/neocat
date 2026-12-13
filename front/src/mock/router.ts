@@ -488,13 +488,32 @@ export async function mockRequest<T>(url: string, init: { method: string; body?:
     }
     return d.samples as T;
   }
-  if (/^\/traces\/[^/]+$/.test(path) && method === "GET") {
-    const messageId = path.split("/")[2];
+  if (/^\/message-trees\/[^/]+$/.test(path) && method === "GET") {
+    const messageId = decodeURIComponent(path.split("/")[2]);
     const known = [...d.samples, ...d.problemSampleIndex()].find((s) => s.messageId === messageId);
     if (known && !known.traceAvailable) {
       throw new ApiError(410, E.TRACE_EXPIRED, "原始树已超过留存期，不可打开");
     }
-    return { ...d.trace, messageId } as T;
+    const preset = d.messageTrees[messageId];
+    if (preset) {
+      return preset as T;
+    }
+    if (messageId === "not-found") {
+      throw new ApiError(404, E.TRACE_NOT_FOUND, "未找到对应的 MessageTree");
+    }
+    return { ...d.orderMessageTree, messageId } as T;
+  }
+  if (/^\/traces\/[^/]+$/.test(path) && method === "GET") {
+    const id = decodeURIComponent(path.split("/")[2]);
+    const known = [...d.samples, ...d.problemSampleIndex()].find((s) => s.messageId === id);
+    if (known && !known.traceAvailable) {
+      throw new ApiError(410, E.TRACE_EXPIRED, "原始树已超过留存期，不可打开");
+    }
+    if (id === "not-found") {
+      throw new ApiError(404, E.TRACE_NOT_FOUND, "未找到对应的 Trace");
+    }
+    const focusMessageId = id === d.SAMPLE_TRACE_ID ? null : id;
+    return { ...d.trace, focusMessageId } as T;
   }
 
   // ── 大盘与卡片 ───────────────────────────────────────────

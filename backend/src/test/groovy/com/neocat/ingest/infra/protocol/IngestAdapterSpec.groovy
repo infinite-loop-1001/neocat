@@ -171,7 +171,6 @@ class IngestAdapterSpec extends Specification {
         Kind.EVENT            | NodeKind.EVENT
         Kind.HEARTBEAT        | NodeKind.HEARTBEAT
         Kind.METRIC           | NodeKind.METRIC
-        Kind.REMOTE_CALL      | NodeKind.REMOTE_CALL
     }
 
     def "UNSPECIFIED 与 UNRECOGNIZED 节点被拒绝"() {
@@ -274,10 +273,10 @@ class IngestAdapterSpec extends Specification {
         hb.threadCount() == 96L
     }
 
-    def "RemoteCall 载荷被映射（下游服务缺失时映射为 null）"() {
+    def "RemoteCall 载荷挂在 TRANSACTION 上被映射（下游服务缺失时映射为 null）"() {
         given:
         def withDownstream = Node.newBuilder()
-                .setNodeId("n-1").setKind(Kind.REMOTE_CALL).setCategory("RPC").setName("pay")
+                .setNodeId("n-1").setKind(Kind.TRANSACTION).setCategory("CALL").setName("pay")
                 .setStatus("0").setTimestamp(1L).setDurationMs(45L)
                 .setRemoteCall(RemoteCall.newBuilder()
                         .setDownstreamService("pay")
@@ -290,6 +289,7 @@ class IngestAdapterSpec extends Specification {
         def node = IngestRequestMapper.toNode(withDownstream)
 
         then:
+        node.getKind() == NodeKind.TRANSACTION
         node.getRemoteCall().getDownstreamService() == "pay"
         node.getRemoteCall().getCallType() == "RPC"
     }
@@ -297,7 +297,7 @@ class IngestAdapterSpec extends Specification {
     def "RemoteCall 缺下游服务名时映射为 null"() {
         given:
         def proto = Node.newBuilder()
-                .setNodeId("n-1").setKind(Kind.REMOTE_CALL).setCategory("RPC").setName("unknown")
+                .setNodeId("n-1").setKind(Kind.TRANSACTION).setCategory("CALL").setName("unknown")
                 .setStatus("0").setTimestamp(1L)
                 .setRemoteCall(RemoteCall.newBuilder().setCallType("RPC").build())
                 .build()

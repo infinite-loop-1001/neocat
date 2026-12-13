@@ -1,17 +1,17 @@
 package com.neocat.client;
 
 /**
- * 跨服务 / MQ 透传的统一 Header 名称常量。
+ * 跨服务 W3C Trace Context 与 MQ 单跳延迟的统一 Header 名称常量。
  */
 public final class TraceHeaders {
 
-    /** 跨服务 Trace 根标识（对应协议 {@code root_message_id}）。 */
-    public static final String ROOT_ID = "X-NC-Root-Id";
+    /** W3C Trace Context 主传播头：{@code 00-<traceId>-<callerNodeId>-<flags>}。 */
+    public static final String TRACEPARENT = "traceparent";
 
-    /** 直接上游树标识（对应协议 {@code parent_message_id}）。 */
-    public static final String PARENT_ID = "X-NC-Parent-Id";
+    /** W3C Trace Context 多厂商扩展状态头。 */
+    public static final String TRACESTATE = "tracestate";
 
-    /** MQ 消息发送时间戳（epoch millis），供消费端计算端到端延迟。 */
+    /** MQ 消息发送时间戳（epoch millis），仅用于消费端计算单跳延迟，不参与 Trace 传播。 */
     public static final String SEND_TIME = "X-NC-Send-Time";
 
     private TraceHeaders() {

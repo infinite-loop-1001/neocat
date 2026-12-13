@@ -31,7 +31,10 @@ test("缺口仍提示缺口，但不写质量原因", () => {
   }
 });
 
-test("环比多线逐行标基准且不重复统计项名；无环比不加前缀", () => {
+const swatch = (color) =>
+  `<span style="display:inline-block;width:8px;height:8px;background:${color};margin-right:6px;vertical-align:middle"></span>`;
+
+test("环比多线逐行标基准且带色块标识（色块 指标名称 指标数据），无虚线；无环比不加前缀", () => {
   const series = comparisonChartSeries("HITS", [point(59)], [
     { kind: "DAY", points: [{ ...point(52), bucketStart: at(1, 4) - 86400000 }] },
     { kind: "WEEK", points: [{ ...point(48), bucketStart: at(1, 4) - 7 * 86400000 }] },
@@ -39,15 +42,31 @@ test("环比多线逐行标基准且不重复统计项名；无环比不加前�
   ], 60);
   assert.deepEqual(series.map((line) => line.tooltipLabel), ["当前", "日环比", "周环比", "月环比"]);
   const chart = option(series);
+  assert.equal(chart.tooltip.axisPointer.lineStyle.type, "solid");
+  assert.equal(chart.yAxis.splitLine.lineStyle.type, "solid");
   const tooltip = chart.tooltip.formatter(series.map((line) => ({ seriesName: line.name, dataIndex: 0 })));
-  assert.equal(tooltip, "2026-10-03 01:04:00<br/>当前：59<br/>日环比：52<br/>周环比：48<br/>月环比：71.61");
+  assert.equal(
+    tooltip,
+    [
+      "2026-10-03 01:04:00",
+      `${swatch("#000000")}当前 59`,
+      `${swatch("#C65D00")}日环比 52`,
+      `${swatch("#16a34a")}周环比 48`,
+      `${swatch("#9333ea")}月环比 71.61`,
+    ].join("<br/>")
+  );
   assert.doesNotMatch(tooltip, /HITS|\(/);
   // 即使当前线隐藏、历史线在 params 中排第一，标题也必须取当前横轴。
-  assert.equal(chart.tooltip.formatter([{ seriesName: series[2].name, dataIndex: 0 }]),
-    "2026-10-03 01:04:00<br/>周环比：48");
+  assert.equal(
+    chart.tooltip.formatter([{ seriesName: series[2].name, dataIndex: 0 }]),
+    `2026-10-03 01:04:00<br/>${swatch("#16a34a")}周环比 48`
+  );
   const single = comparisonChartSeries("HITS", [point(59)], [], 60);
   assert.deepEqual(single.map((line) => line.tooltipLabel), [undefined]);
-  assert.equal(option(single).tooltip.formatter([{ seriesName: single[0].name, dataIndex: 0 }]), "2026-10-03 01:04:00<br/>59");
+  assert.equal(
+    option(single).tooltip.formatter([{ seriesName: single[0].name, dataIndex: 0 }]),
+    `2026-10-03 01:04:00<br/>${swatch("#000000")}59`
+  );
 });
 
 test("提示只输出时间与数值，用户自定义名称不再进入 HTML", () => {
@@ -69,7 +88,7 @@ test("时间固定补齐年月日时分秒，轴刻度兜底不使用历史日�
     { name: "日环比", tooltipLabel: "日环比", points: [point(52)] },
   ], { axisTimes: [start] });
   assert.equal(emptyCurrent.tooltip.formatter([{ seriesName: "日环比", dataIndex: 0 }]),
-    "2026-01-02 03:04:05<br/>日环比：52");
+    "2026-01-02 03:04:05<br/>日环比 52");
 });
 
 test("图下说明不再声称悬停可看质量标记，大图不再引入质量文案", () => {

@@ -56,12 +56,20 @@ public class IngestRequestMapper {
         for (Node node : tree.getNodesList()) {
             nodes.add(toNode(node));
         }
+        String messageId = blankToNull(tree.getMessageId());
+        String rootMessageId = blankToNull(tree.getRootMessageId());
+        String traceId = blankToNull(tree.getTraceId());
+        if (Objects.isNull(traceId)) {
+            traceId = Objects.nonNull(rootMessageId) ? rootMessageId : messageId;
+        }
         return new MessageTree(
                 blankToNull(tree.getServiceName()),
                 blankToNull(tree.getInstanceId()),
-                blankToNull(tree.getMessageId()),
-                blankToNull(tree.getRootMessageId()),
+                traceId,
+                messageId,
+                rootMessageId,
                 blankToNull(tree.getParentMessageId()),
+                blankToNull(tree.getCallerNodeId()),
                 tree.getTreeTimestamp(),
                 nodes);
     }
@@ -87,7 +95,6 @@ public class IngestRequestMapper {
             case EVENT -> NodeKind.EVENT;
             case HEARTBEAT -> NodeKind.HEARTBEAT;
             case METRIC -> NodeKind.METRIC;
-            case REMOTE_CALL -> NodeKind.REMOTE_CALL;
             // UNRECOGNIZED 与 KIND_UNSPECIFIED 都视为无法映射
             default -> throw new IngestException(MALFORMED_TREE, "未知的节点类型：" + kind);
         };

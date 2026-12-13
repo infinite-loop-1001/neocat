@@ -51,7 +51,7 @@ class NeoCatFeignSpec extends Specification {
         return Request.create(Request.HttpMethod.GET, url, [:], null, StandardCharsets.UTF_8, template)
     }
 
-    def "OpenFeign 调用生成 REMOTE_CALL 节点并向出站请求注入 Trace 头"() {
+    def "OpenFeign 调用生成带下游信息的 TRANSACTION(CALL) 节点并向出站请求注入 W3C traceparent"() {
         given:
         Request capturedOutbound = null
         Client delegate = { Request req, Request.Options opts ->
@@ -79,17 +79,17 @@ class NeoCatFeignSpec extends Specification {
         tree.nodesCount == 2
 
         def callNode = tree.getNodes(1)
-        callNode.kind == TestIngestDecoder.kind('REMOTE_CALL')
-        callNode.category == "HTTP"
+        callNode.kind == TestIngestDecoder.kind('TRANSACTION')
+        callNode.category == "CALL"
         callNode.name == "GET /payments/{id}"
         callNode.status == Transaction.SUCCESS
         callNode.remoteCall.downstreamService == "pay-service"
         callNode.remoteCall.downstreamAddress == "10.0.0.12:8080"
+        callNode.remoteCall.callType == "HTTP"
         callNode.tagsMap["http.status"] == "200"
 
-        and: "出站 Header 已注入当前树的 rootMessageId 与 messageId"
-        capturedOutbound.headers()[TraceHeaders.ROOT_ID].first() == tree.rootMessageId
-        capturedOutbound.headers()[TraceHeaders.PARENT_ID].first() == tree.messageId
+        and: "出站 Header 已注入标准 W3C traceparent，指向当前 CALL 事务的 nodeId"
+        capturedOutbound.headers()[TraceHeaders.TRACEPARENT].first() == "00-${tree.traceId}-${callNode.nodeId}-01"
     }
 
     def "下游返回 5xx 或抛出 IOException 时标记失败并原样传播异常"() {

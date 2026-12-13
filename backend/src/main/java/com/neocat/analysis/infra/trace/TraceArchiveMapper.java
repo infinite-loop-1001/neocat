@@ -17,12 +17,26 @@ import com.neocat.trace.domain.tree.TraceTree;
 public interface TraceArchiveMapper {
 
     @Mapping(target = "fingerprint", source = "fingerprint")
+    @Mapping(target = "traceId", expression = "java(traceIdOf(tree))")
     @Mapping(target = "rootMessageId", expression = "java(rootId(tree))")
+    @Mapping(target = "callerNodeId", expression = "java(callerNodeIdOf(tree))")
     TraceTree tree(MessageTree tree, String fingerprint);
+
+    default String traceIdOf(MessageTree tree) {
+        if (Objects.nonNull(tree.getTraceId()) && !tree.getTraceId().isBlank()) {
+            return tree.getTraceId();
+        }
+        return rootId(tree);
+    }
 
     default String rootId(MessageTree tree) {
         return Objects.isNull(tree.getRootMessageId()) || tree.getRootMessageId().isBlank()
-                ? tree.getMessageId() : tree.getRootMessageId();
+                ? "" : tree.getRootMessageId();
+    }
+
+    default String callerNodeIdOf(MessageTree tree) {
+        return Objects.isNull(tree.getCallerNodeId()) || tree.getCallerNodeId().isBlank()
+                ? "" : tree.getCallerNodeId();
     }
 
     @Mapping(target = "detail", expression = "java(detail(node))")

@@ -24,8 +24,8 @@ import feign.Target;
  * OpenFeign {@link Client} 包装器：
  *
  * <ol>
- *   <li>先创建 {@code REMOTE_CALL(downstream=Target.name, callType="HTTP", name="METHOD /template")}；</li>
- *   <li>再通过 {@link NeoCat#injectTrace} 注入 {@code X-NC-Root-Id} 与 {@code X-NC-Parent-Id}；</li>
+ *   <li>先创建带下游元信息的 {@code TRANSACTION(category="CALL", callType="HTTP", name="METHOD /template")}；</li>
+ *   <li>再通过 {@link NeoCat#injectTrace} 注入 W3C {@code traceparent}（及透传 {@code tracestate}）；</li>
  *   <li>记录下游地址、HTTP 状态码与异常堆栈，监控异常全吞不改变业务调用结果。</li>
  * </ol>
  */

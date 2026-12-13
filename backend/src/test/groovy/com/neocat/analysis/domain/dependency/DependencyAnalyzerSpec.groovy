@@ -190,8 +190,8 @@ class DependencyAnalyzerSpec extends Specification {
     def "缺少下游服务名的远程调用被跳过而不报错"() {
         given:
         def tree = AnalysisFixtures.treeWithTimes("order", "10.0.0.8", T.toEpochMilli(),
-                [new RawNode("n-1", NodeKind.REMOTE_CALL,
-                        "RPC", "unknown", "0", T.toEpochMilli(), 5L, null, null, null,
+                [new RawNode("n-1", NodeKind.TRANSACTION,
+                        "CALL", "unknown", "0", T.toEpochMilli(), 5L, null, null, null,
                         new RemoteCallValue(null, null, "RPC", "0"), null, Map.of())])
 
         when:

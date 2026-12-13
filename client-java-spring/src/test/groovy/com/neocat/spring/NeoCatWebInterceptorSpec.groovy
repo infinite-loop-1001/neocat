@@ -252,23 +252,29 @@ class NeoCatWebInterceptorSpec extends Specification {
 
     def "请求结束和异步移交清除线程局部 trace"() {
         given:
+        def reqTrace = '4bf92f3577b34da6a3ce929d0e0e4736'
+        def reqCaller = '00f067aa0ba902b7'
+        def asyncTrace = '99f92f3577b34da6a3ce929d0e0e4736'
+        def asyncCaller = 'b7ad6b7169203331'
         def request = new MockHttpServletRequest("GET", "/services")
         def response = new MockHttpServletResponse()
-        NeoCat.attachTrace('request-root', 'request-parent')
+        NeoCat.attachTrace(reqTrace, reqCaller)
         interceptor.preHandle(request, response, new Object())
 
         when:
         interceptor.afterCompletion(request, response, new Object(), null)
         NeoCat.logEvent('business', 'after-completion', '0')
-        NeoCat.attachTrace('async-root', 'async-parent')
+        NeoCat.attachTrace(asyncTrace, asyncCaller)
         interceptor.afterConcurrentHandlingStarted(request, response, new Object())
         NeoCat.logEvent('business', 'after-handoff', '0')
 
         then:
         def trees = treesAfterFlush()
-        trees.find { it.getNodes(0).name == 'GET /services' }.rootMessageId == 'request-root'
+        def svcTree = trees.find { it.getNodes(0).name == 'GET /services' }
+        svcTree.traceId == reqTrace
+        svcTree.callerNodeId == reqCaller
         trees.findAll { it.getNodes(0).name.startsWith('after-') }.every {
-            it.parentMessageId == '' && it.rootMessageId == it.messageId
+            it.callerNodeId == '' && it.rootMessageId == it.messageId
         }
     }
 
@@ -329,28 +335,34 @@ class NeoCatWebInterceptorSpec extends Specification {
         trees.find { it.getNodes(0).name == 'GET /next' }.nodesList*.name == ['GET /next', 'next-event']
     }
 
-    def 'preHandle 自动提取上游 Trace 头并同步写入 SLF4J MDC，结束后恢复原值'() {
+    def 'preHandle 自动提取上游 W3C traceparent/tracestate 并同步写入 SLF4J MDC，结束后恢复原值'() {
         given:
+        def traceId = '4bf92f3577b34da6a3ce929d0e0e4736'
+        def callerNodeId = '00f067aa0ba902b7'
         MDC.put(NeoCatWebInterceptor.DEFAULT_MDC_TRACE_ID_KEY, 'pre-existing-mdc')
         def request = new MockHttpServletRequest('GET', '/orders/42')
         request.setAttribute(HandlerMapping.BEST_MATCHING_PATTERN_ATTRIBUTE, '/orders/{id}')
-        request.addHeader(TraceHeaders.ROOT_ID, 'upstream-root-99')
-        request.addHeader(TraceHeaders.PARENT_ID, 'upstream-parent-88')
+        request.addHeader(TraceHeaders.TRACEPARENT, "00-${traceId}-${callerNodeId}-01")
+        request.addHeader(TraceHeaders.TRACESTATE, 'envoy=abc')
+        request.addHeader(TraceHeaders.TRACESTATE, 'congo=xyz')
         def response = new MockHttpServletResponse()
+        def outbound = [:]
 
         when:
         interceptor.preHandle(request, response, new Object())
         String mdcDuringRequest = MDC.get(NeoCatWebInterceptor.DEFAULT_MDC_TRACE_ID_KEY)
+        NeoCat.injectTrace { k, v -> outbound[k] = v }
         interceptor.afterCompletion(request, response, new Object(), null)
         String mdcAfterRequest = MDC.get(NeoCatWebInterceptor.DEFAULT_MDC_TRACE_ID_KEY)
 
         then:
-        mdcDuringRequest == 'upstream-root-99'
+        mdcDuringRequest == traceId
         mdcAfterRequest == 'pre-existing-mdc'
+        outbound[TraceHeaders.TRACESTATE] == 'envoy=abc,congo=xyz'
         def trees = treesAfterFlush()
         trees.size() == 1
-        trees[0].rootMessageId == 'upstream-root-99'
-        trees[0].parentMessageId == 'upstream-parent-88'
+        trees[0].traceId == traceId
+        trees[0].callerNodeId == callerNodeId
         trees[0].getNodes(0).name == 'GET /orders/{id}'
 
         cleanup:
@@ -362,7 +374,7 @@ class NeoCatWebInterceptorSpec extends Specification {
         MDC.remove(NeoCatWebInterceptor.DEFAULT_MDC_TRACE_ID_KEY)
         def noMdc = new NeoCatWebInterceptor('URL', [], false, NeoCatWebInterceptor.DEFAULT_MDC_TRACE_ID_KEY)
         def request = new MockHttpServletRequest('GET', '/ping')
-        request.addHeader(TraceHeaders.ROOT_ID, 'root-no-mdc')
+        request.addHeader(TraceHeaders.TRACEPARENT, '00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01')
         def response = new MockHttpServletResponse()
 
         when:

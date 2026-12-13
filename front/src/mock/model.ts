@@ -49,9 +49,9 @@ export interface Sample {
   traceAvailable: boolean;
 }
 
-export interface TraceSpan {
+export interface MessageNode {
   nodeId: string;
-  /** 同一本地消息树内的父节点；旧数据未提供时按根节点展示。 */
+  /** 同一本地消息树内的父节点 ID；根节点为空。 */
   parentNodeId?: string | null;
   kind: string;
   category: string;
@@ -59,24 +59,50 @@ export interface TraceSpan {
   status: string;
   durationMs: number;
   detail: string;
+  timestamp?: number;
+  downstreamService?: string | null;
+}
+
+export interface MessageTreeModel {
+  messageId: string;
+  traceId: string;
+  rootMessageId?: string | null;
+  callerNodeId?: string | null;
+  service: string;
+  instance: string;
+  treeTimestamp: number;
+  expired: boolean;
+  nodes: MessageNode[];
 }
 
 export interface TraceNodeModel {
+  nodeId: string;
+  parentNodeId?: string | null;
   messageId: string;
   service: string;
   instance: string;
+  kind: string;
+  category: string;
+  name: string;
+  status: string;
+  timestamp: number;
+  durationMs: number;
+  detail: string;
+  downstreamService?: string | null;
   availability: "PRESENT" | "MISSING" | "EXPIRED";
-  reason?: string;
-  spans: TraceSpan[];
+  reason?: string | null;
+  treeRoot: boolean;
   children: TraceNodeModel[];
 }
 
-export interface TraceView {
-  messageId: string;
-  service: string;
-  instance: string;
+export interface TraceResponseModel {
+  traceId: string;
+  focusMessageId?: string | null;
   expired: boolean;
-  children: TraceNodeModel[];
+  missingTrees: number;
+  expiredTrees: number;
+  truncated: boolean;
+  roots: TraceNodeModel[];
 }
 
 export interface ThresholdLineModel {

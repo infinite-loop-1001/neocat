@@ -37,8 +37,10 @@ import com.neocat.query.api.http.ReportController;
 import com.neocat.query.api.http.convert.ReportConvert;
 import com.neocat.query.infra.service.MetricCountQueryService;
 import com.neocat.query.infra.service.ReportQueryService;
+import com.neocat.trace.api.http.MessageTreeController;
 import com.neocat.trace.api.http.TraceController;
 import com.neocat.trace.api.http.convert.TraceConvert;
+import com.neocat.trace.domain.tree.MessageTreeQueryService;
 import com.neocat.trace.domain.tree.TraceAssembler;
 import java.util.List;
 import java.util.Map;
@@ -83,7 +85,7 @@ public final class OpenApiHarness {
                 SpringDocConfiguration.class, SpringDocConfigProperties.class, SpringDocWebMvcConfiguration.class,
                 IdentityController.class, UserAdminController.class, OrgAdminController.class,
                 PlatformController.class, CatalogController.class, IngestController.class,
-                TraceController.class, ReportController.class, MetricCountController.class,
+                MessageTreeController.class, TraceController.class, ReportController.class, MetricCountController.class,
                 DashboardController.class, AlertController.class);
         context.addBeanFactoryPostProcessor(stubs(json));
         context.refresh();
@@ -102,7 +104,8 @@ public final class OpenApiHarness {
         List<Class<?>> types = List.of(
                 AuthenticationService.class, AccountService.class, ServiceAvailability.class, AccountRepository.class,
                 OrgTreeService.class, OrgLifecycleService.class, OrgMembershipService.class, OrgNodeRepository.class,
-                PlatformService.class, CatalogService.class, IngestService.class, TraceAssembler.class,
+                PlatformService.class, CatalogService.class, IngestService.class,
+                MessageTreeQueryService.class, TraceAssembler.class,
                 ReportQueryService.class, MetricCountQueryService.class, DashboardService.class, CardService.class,
                 AlertRuleRepository.class, AlertRuleService.class, AlertLifecycleService.class, PreviewService.class,
                 RecipientService.class, RecipientGateway.class, MinutePointSourceGateway.class);

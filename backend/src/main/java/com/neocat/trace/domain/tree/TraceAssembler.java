@@ -2,37 +2,40 @@ package com.neocat.trace.domain.tree;
 
 import java.time.Duration;
 import java.time.Instant;
-import java.util.ArrayList;
 import java.util.Comparator;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 import java.util.Objects;
+import java.util.Set;
 
+import com.google.common.collect.Lists;
+import com.google.common.collect.Maps;
+import com.google.common.collect.Sets;
+import com.neocat.trace.domain.tree.result.AssemblyResult;
+import org.apache.commons.collections4.CollectionUtils;
 import org.springframework.modulith.NamedInterface;
 import org.springframework.stereotype.Service;
-import com.neocat.trace.domain.tree.result.AssemblyResult;
 
 /**
- * Trace 组装（PRD 02 §10、技术方案 02 §7）。
+ * 跨服务 Trace 组合器（Tree Merge / move-splice 语义，技术方案 14 §4.2）。
  *
- * <p>组装流程：
- * <pre>
- * 1. 按 messageId 取种子树；取不到时用关系索引判断「过期」还是「从未收到」
- * 2. 按 rootMessageId 取同一 Trace 的可用树
- * 3. 按 parentMessageId 连接成树
- * 4. 对「调用方已记录远程调用、但对应树不可用」的子服务补上缺失/过期节点
- *     —— 这是 PRD 02 §10「已知父子关系但子树未收到：显示缺失节点」的实现方式
- * 5. 展开树内节点为 spans
- * </pre>
- *
- * <p>关键设计：缺失节点来源是**调用方的 RemoteCall 节点**，而不是关系索引。
- * 关系索引只用来区分「曾收到但过期」与「从未收到」这两种不可用状态。
+ * <p>核心契约：
+ * <ol>
+ *   <li>每棵 {@link TraceTree} 是一个独立完整的单服务 MessageTree；</li>
+ *   <li>组装期按 {@code traceId} 捞出同链路的全部留存期内 MessageTree；</li>
+ *   <li>先为每棵树构建本地消息节点树，再按 {@code 下游 MessageTree.callerNodeId == 上游 Transaction.nodeId}
+ *       将整棵下游本地树直接移接（move/splice）到上游对应调用事务节点的 {@code children} 中；</li>
+ *   <li>对携带 {@code downstreamService} 但未挂接到下游子树的调用事务，
+ *       仅一次性查询关系索引精确区分 {@code EXPIRED} 与 {@code MISSING}，并在该调用节点下方挂载占位子树。</li>
+ * </ol>
  */
 @NamedInterface("trace")
 @Service
 public class TraceAssembler {
+
+    static final int MAX_TREES = 200;
+
+    static final int MAX_NODES = 20_000;
 
     private final RawTreeStore store;
 
@@ -40,100 +43,269 @@ public class TraceAssembler {
         this.store = store;
     }
 
-    public AssemblyResult assemble(String messageId, Instant now, Duration retention) {
-        TraceTree seedTree = store.findByMessageId(messageId);
-        if (Objects.isNull(seedTree)) {
-            return store.everExisted(messageId)
-                    ? new AssemblyResult(null, true, false)
-                    : new AssemblyResult(null, false, true);
+    public AssemblyResult assemble(String id, Instant now, Duration retention) {
+        if (Objects.isNull(id) || id.isBlank()) {
+            return new AssemblyResult("", null, Lists.newArrayList(), 0, 0, false, false, true);
         }
+        String traceId;
+        String focusMessageId = null;
+        List<TraceTree> fetched = Lists.newArrayList();
 
-        if (isExpired(seedTree.getTreeTimestamp(), now, retention)) {
-            return new AssemblyResult(null, true, false);
-        }
-
-        String rootId = Objects.isNull(seedTree.getRootMessageId()) ? seedTree.getMessageId() : seedTree.getRootMessageId();
-        List<TraceTree> inTrace = new ArrayList<>(store.findByRootMessageId(rootId));
-        if (inTrace.stream().noneMatch(t -> Objects.equals(t.getMessageId(), seedTree.getMessageId()))) {
-            inTrace.add(seedTree);
-        }
-        inTrace.sort(Comparator.comparingLong(TraceTree::getTreeTimestamp));
-
-        Map<String, TraceTreeNode> byMessageId = new LinkedHashMap<>();
-        for (TraceTree tree : inTrace) {
-            byMessageId.put(tree.getMessageId(), nodeOf(tree, NodeAvailability.PRESENT, null));
-        }
-        for (TraceTree tree : inTrace) {
-            TraceTreeNode node = byMessageId.get(tree.getMessageId());
-            if (tree.hasParent() && byMessageId.containsKey(tree.getParentMessageId())) {
-                byMessageId.get(tree.getParentMessageId()).addChild(node);
+        List<TraceTree> byTrace = store.findByTraceId(id);
+        if (CollectionUtils.isNotEmpty(byTrace)) {
+            traceId = id;
+            fetched.addAll(byTrace);
+        } else {
+            TraceTree seed = store.findByMessageId(id);
+            if (Objects.isNull(seed)) {
+                boolean ever = store.everExistedByTraceId(id) || store.everExisted(id);
+                return ever
+                        ? new AssemblyResult(id, null, Lists.newArrayList(), 0, 0, false, true, false)
+                        : new AssemblyResult(id, null, Lists.newArrayList(), 0, 0, false, false, true);
+            }
+            if (isExpired(seed.getTreeTimestamp(), now, retention)) {
+                return new AssemblyResult(seed.effectiveTraceId(), seed.getMessageId(),
+                        Lists.newArrayList(), 0, 0, false, true, false);
+            }
+            traceId = seed.effectiveTraceId();
+            focusMessageId = seed.getMessageId();
+            List<TraceTree> siblings = store.findByTraceId(traceId);
+            if (CollectionUtils.isNotEmpty(siblings)) {
+                fetched.addAll(siblings);
+            }
+            boolean seedPresent = fetched.stream()
+                    .anyMatch(t -> Objects.equals(t.getMessageId(), seed.getMessageId()));
+            if (!seedPresent) {
+                fetched.add(seed);
             }
         }
 
-        // 用调用方的 RemoteCall 节点补齐缺失/过期子服务
-        for (TraceTree tree : inTrace) {
-            TraceTreeNode parent = byMessageId.get(tree.getMessageId());
-            for (TraceNode span : parent.spans()) {
-                if (!Objects.equals("REMOTE_CALL", span.getKind()) && !Objects.equals("CALL", span.getCategory())) {
-                    continue;
+        List<TraceTree> activeTrees = Lists.newArrayList();
+        for (TraceTree tree : fetched) {
+            if (!isExpired(tree.getTreeTimestamp(), now, retention)) {
+                activeTrees.add(tree);
+            }
+        }
+        if (CollectionUtils.isEmpty(activeTrees)) {
+            return new AssemblyResult(traceId, focusMessageId, Lists.newArrayList(), 0, 0, false, true, false);
+        }
+
+        activeTrees.sort(Comparator.comparingLong(TraceTree::getTreeTimestamp)
+                .thenComparing(TraceTree::getMessageId));
+
+        boolean truncated = false;
+        List<TraceTree> bounded = Lists.newArrayList();
+        int totalNodes = 0;
+        for (TraceTree tree : activeTrees) {
+            int treeNodeCount = CollectionUtils.isEmpty(tree.getNodes()) ? 1 : tree.getNodes().size();
+            if (bounded.size() >= MAX_TREES || (totalNodes + treeNodeCount > MAX_NODES && CollectionUtils.isNotEmpty(bounded))) {
+                truncated = true;
+                break;
+            }
+            bounded.add(tree);
+            totalNodes += treeNodeCount;
+        }
+
+        Map<String, TraceTreeNode> txByNodeId = Maps.newLinkedHashMap();
+        List<BuiltTree> builtTrees = Lists.newArrayList();
+        List<TraceTreeNode> callNodes = Lists.newArrayList();
+
+        for (TraceTree tree : bounded) {
+            BuiltTree built = buildLocalTree(tree, txByNodeId, callNodes);
+            builtTrees.add(built);
+        }
+
+        List<TraceTreeNode> roots = Lists.newArrayList();
+        Map<String, TraceTreeNode> parentMap = Maps.newHashMap();
+        for (BuiltTree built : builtTrees) {
+            String callerNodeId = built.tree.getCallerNodeId();
+            TraceTreeNode caller = Objects.nonNull(callerNodeId) && !callerNodeId.isBlank()
+                    ? txByNodeId.get(callerNodeId) : null;
+            boolean attached = false;
+            if (Objects.nonNull(caller) && !Objects.equals(caller.getMessageId(), built.tree.getMessageId())) {
+                for (TraceTreeNode localRoot : built.localRoots) {
+                    if (!wouldCreateCycle(caller, localRoot, parentMap)) {
+                        caller.addChild(localRoot);
+                        parentMap.put(localRoot.getMessageId(), caller);
+                        attached = true;
+                    } else {
+                        roots.add(localRoot);
+                    }
                 }
-                String downstreamService = Objects.isNull(span.getDownstreamService())
-                        ? span.getName() : span.getDownstreamService();
-                if (Objects.isNull(downstreamService) || downstreamService.isBlank()) {
-                    continue;
-                }
-                boolean childPresent = inTrace.stream()
-                        .anyMatch(t -> Objects.equals(downstreamService, t.getServiceName())
-                                && Objects.equals(tree.getMessageId(), t.getParentMessageId()));
-                if (childPresent) {
-                    continue;
-                }
-                parent.addChild(placeholderFor(downstreamService, rootId, tree, span, now, retention));
+            }
+            if (!attached) {
+                roots.addAll(built.localRoots);
             }
         }
 
-        TraceTreeNode root = byMessageId.get(rootId);
-        if (Objects.isNull(root)) {
-            root = byMessageId.get(seedTree.getMessageId());
+        attachPlaceholders(traceId, callNodes);
+
+        long missingTrees = 0;
+        long expiredTrees = 0;
+        for (TraceTreeNode root : roots) {
+            missingTrees += root.countMissingTrees();
+            expiredTrees += root.countExpiredTrees();
         }
-        return new AssemblyResult(root, false, false);
+        return new AssemblyResult(traceId, focusMessageId, roots, missingTrees, expiredTrees, truncated, false, false);
     }
 
-    /**
-     * 为「调用方已记录但子树不可用」的子服务构造占位节点。
-     *
-     * <p>优先按关系索引判断是过期还是从未收到：关系索引记录过该 (root, downstream) 组合，
-     * 说明曾收到，只是原始树被清理。
-     */
-    private TraceTreeNode placeholderFor(String downstreamService, String rootId, TraceTree parentTree,
-                                         TraceNode span, Instant now, Duration retention) {
-        List<TraceRelation> relations = store.relationsByRoot(rootId);
-        Optional<TraceRelation> expiredRelation = relations.stream()
-                .filter(r -> Objects.equals(downstreamService, r.getServiceName()))
-                .filter(r -> Objects.equals(parentTree.getMessageId(), r.getParentMessageId()))
-                .findFirst();
-
-        if (expiredRelation.isPresent()) {
-            TraceRelation relation = expiredRelation.get();
-            return new TraceTreeNode(relation.getMessageId(), relation.getServiceName(), relation.getInstanceId(),
-                    relation.getTreeTimestamp(), NodeAvailability.EXPIRED,
-                    "该子树已超过留存期，原始树不可用");
+    private BuiltTree buildLocalTree(TraceTree tree, Map<String, TraceTreeNode> txByNodeId,
+                                     List<TraceTreeNode> callNodes) {
+        List<TraceNode> rawNodes = tree.getNodes();
+        if (CollectionUtils.isEmpty(rawNodes)) {
+            TraceTreeNode synthetic = new TraceTreeNode(
+                    tree.getMessageId(), null, tree.getMessageId(),
+                    tree.getServiceName(), tree.getInstanceId(),
+                    "TRANSACTION", "URL", tree.getServiceName(), "0",
+                    tree.getTreeTimestamp(), 0L, "", null,
+                    NodeAvailability.PRESENT, null, true);
+            List<TraceTreeNode> single = Lists.newArrayList();
+            single.add(synthetic);
+            return new BuiltTree(tree, single);
         }
-        long approxTimestamp = span.getTimestamp();
-        return new TraceTreeNode("missing:" + downstreamService + ":" + parentTree.getMessageId(),
-                downstreamService, null, approxTimestamp, NodeAvailability.MISSING,
-                "调用方已记录该下游调用，但未收到其 MessageTree");
+
+        Set<String> localIds = Sets.newHashSet();
+        for (TraceNode node : rawNodes) {
+            localIds.add(node.getNodeId());
+        }
+
+        Map<String, TraceTreeNode> localMap = Maps.newLinkedHashMap();
+        List<TraceTreeNode> localRoots = Lists.newArrayList();
+
+        for (TraceNode node : rawNodes) {
+            boolean isRoot = Objects.isNull(node.getParentNodeId())
+                    || node.getParentNodeId().isBlank()
+                    || !localIds.contains(node.getParentNodeId())
+                    || Objects.equals(node.getParentNodeId(), node.getNodeId());
+            TraceTreeNode merged = new TraceTreeNode(
+                    node.getNodeId(),
+                    isRoot ? null : node.getParentNodeId(),
+                    tree.getMessageId(),
+                    tree.getServiceName(),
+                    tree.getInstanceId(),
+                    node.getKind(),
+                    node.getCategory(),
+                    node.getName(),
+                    node.getStatus(),
+                    node.getTimestamp(),
+                    node.getDurationMs(),
+                    Objects.isNull(node.getDetail()) ? "" : node.getDetail(),
+                    node.getDownstreamService(),
+                    NodeAvailability.PRESENT,
+                    null,
+                    isRoot);
+            localMap.putIfAbsent(node.getNodeId(), merged);
+            if (Objects.equals("TRANSACTION", node.getKind())) {
+                txByNodeId.putIfAbsent(node.getNodeId(), merged);
+                if (Objects.nonNull(node.getDownstreamService()) && !node.getDownstreamService().isBlank()) {
+                    callNodes.add(merged);
+                }
+            }
+        }
+
+        for (TraceNode node : rawNodes) {
+            TraceTreeNode current = localMap.get(node.getNodeId());
+            if (current.isTreeRoot()) {
+                localRoots.add(current);
+            } else {
+                TraceTreeNode parent = localMap.get(node.getParentNodeId());
+                if (Objects.nonNull(parent) && !Objects.equals(parent, current)) {
+                    parent.addChild(current);
+                } else {
+                    localRoots.add(current);
+                }
+            }
+        }
+
+        if (CollectionUtils.isEmpty(localRoots)) {
+            localRoots.add(localMap.values().iterator().next());
+        }
+        return new BuiltTree(tree, localRoots);
     }
 
-    private TraceTreeNode nodeOf(TraceTree tree, NodeAvailability availability, String reason) {
-        TraceTreeNode node = new TraceTreeNode(tree.getMessageId(), tree.getServiceName(), tree.getInstanceId(),
-                tree.getTreeTimestamp(), availability, reason);
-        tree.getNodes().forEach(node::addSpan);
-        return node;
+    private void attachPlaceholders(String traceId, List<TraceTreeNode> callNodes) {
+        List<TraceTreeNode> unmatched = Lists.newArrayList();
+        for (TraceTreeNode callNode : callNodes) {
+            if (!callNode.hasCrossServiceChild()) {
+                unmatched.add(callNode);
+            }
+        }
+        if (CollectionUtils.isEmpty(unmatched)) {
+            return;
+        }
+
+        List<TraceRelation> relations = store.relationsByTraceId(traceId);
+        Map<String, List<TraceRelation>> byCaller = Maps.newHashMap();
+        if (CollectionUtils.isNotEmpty(relations)) {
+            for (TraceRelation relation : relations) {
+                if (relation.hasCaller()) {
+                    byCaller.computeIfAbsent(relation.getCallerNodeId(), k -> Lists.newArrayList()).add(relation);
+                }
+            }
+        }
+
+        for (TraceTreeNode callNode : unmatched) {
+            String downstream = callNode.getDownstreamService();
+            TraceRelation expiredRelation = findMatchingRelation(byCaller.get(callNode.getNodeId()), downstream);
+            if (Objects.nonNull(expiredRelation)) {
+                callNode.addChild(new TraceTreeNode(
+                        expiredRelation.getMessageId(), null, expiredRelation.getMessageId(),
+                        expiredRelation.getServiceName(), expiredRelation.getInstanceId(),
+                        "TRANSACTION", "CALL", expiredRelation.getServiceName(), "ERROR",
+                        expiredRelation.getTreeTimestamp(), 0L, "", null,
+                        NodeAvailability.EXPIRED, "该子树已超过留存期，原始树不可用", true));
+            } else {
+                String missingId = "missing:" + downstream + ":" + callNode.getNodeId();
+                callNode.addChild(new TraceTreeNode(
+                        missingId, null, missingId,
+                        downstream, "",
+                        "TRANSACTION", "CALL", downstream, "ERROR",
+                        callNode.getTimestamp(), 0L, "", null,
+                        NodeAvailability.MISSING, "调用方已记录该下游调用，但未收到其 MessageTree", true));
+            }
+        }
+    }
+
+    private TraceRelation findMatchingRelation(List<TraceRelation> candidates, String downstream) {
+        if (CollectionUtils.isEmpty(candidates)) {
+            return null;
+        }
+        for (TraceRelation candidate : candidates) {
+            if (Objects.equals(downstream, candidate.getServiceName())) {
+                return candidate;
+            }
+        }
+        return candidates.get(0);
+    }
+
+    private boolean wouldCreateCycle(TraceTreeNode caller, TraceTreeNode childRoot,
+                                     Map<String, TraceTreeNode> parentMap) {
+        String targetMessageId = childRoot.getMessageId();
+        TraceTreeNode cursor = caller;
+        Set<String> seen = Sets.newHashSet();
+        while (Objects.nonNull(cursor) && seen.add(cursor.getMessageId())) {
+            if (Objects.equals(cursor.getMessageId(), targetMessageId)) {
+                return true;
+            }
+            cursor = parentMap.get(cursor.getMessageId());
+        }
+        return false;
     }
 
     private boolean isExpired(long treeTimestamp, Instant now, Duration retention) {
         Instant at = Instant.ofEpochMilli(treeTimestamp);
         return at.isBefore(now.minus(retention));
+    }
+
+    private static final class BuiltTree {
+
+        private final TraceTree tree;
+
+        private final List<TraceTreeNode> localRoots;
+
+        private BuiltTree(TraceTree tree, List<TraceTreeNode> localRoots) {
+            this.tree = tree;
+            this.localRoots = localRoots;
+        }
     }
 }

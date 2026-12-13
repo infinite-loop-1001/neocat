@@ -52,7 +52,7 @@ public class DependencyAnalyzer implements Analyzer {
     @Override
     public void analyze(MessageTree tree) {
         for (RawNode node : tree.getNodes()) {
-            if (!Objects.equals(node.getKind(), NodeKind.REMOTE_CALL)) {
+            if (!Objects.equals(node.getKind(), NodeKind.TRANSACTION)) {
                 continue;
             }
             RemoteCallValue call = node.getRemoteCall();

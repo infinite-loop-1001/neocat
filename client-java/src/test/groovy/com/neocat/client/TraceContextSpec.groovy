@@ -55,7 +55,7 @@ class TraceContextSpec extends Specification {
     def '父提前完成时远程调用回退为不完整，迟到句柄不能回退同一 context 的新树'() {
         given:
         def root = new Transaction(TraceContext.current(core), 'URL', 'root')
-        def remote = new Transaction(TraceContext.current(core), Kind.REMOTE_CALL, 'RPC', 'pay', 'payment')
+        def remote = new Transaction(TraceContext.current(core), 'CALL', 'pay', 'payment', 'RPC')
         def originalContext = TraceContext.current(core)
 
         when:
@@ -106,7 +106,9 @@ class TraceContextSpec extends Specification {
 
     def '无事务的 add 投递单节点树，context 重置后保留上游关联而每树 ID 独立'() {
         given:
-        NeoCat.attachTrace('upstream', 'parent')
+        def upstreamTraceId = '4bf92f3577b34da6a3ce929d0e0e4736'
+        def callerNodeId = '00f067aa0ba902b7'
+        NeoCat.attachTrace(upstreamTraceId, callerNodeId)
         def context = TraceContext.current(core)
 
         when:
@@ -119,8 +121,8 @@ class TraceContextSpec extends Specification {
         context.messageTree == null
         TraceContext.ACTIVE.empty
         sender.trees()*.nodesCount == [1, 1]
-        sender.trees()*.rootMessageId == ['upstream', 'upstream']
-        sender.trees()*.parentMessageId == ['parent', 'parent']
+        sender.trees()*.traceId == [upstreamTraceId, upstreamTraceId]
+        sender.trees()*.callerNodeId == [callerNodeId, callerNodeId]
         sender.trees()*.messageId.toSet().size() == 2
     }
 

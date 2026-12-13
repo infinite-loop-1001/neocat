@@ -123,13 +123,13 @@ test("真实图表使用当前横轴叠图，提示顶部只显示一次当前�
   assert.equal(option.xAxis.data[0], new Date(current[0].bucketStart).toLocaleString("zh-CN", { hour12: false }));
   const tooltip = option.tooltip.formatter(series.map((s) => ({ seriesName: s.name, dataIndex: 0 })));
   assert.match(tooltip.split("<br/>")[0], /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/);
-  assert.equal(tooltip.split("<br/>").slice(1).join("<br/>"),
-    `当前：${current[0].value}<br/>日环比：${series[1].points[0].value}`);
+  assert.match(tooltip.split("<br/>")[1], new RegExp(`background:#2563eb[^>]*></span>当前 ${current[0].value}$`));
+  assert.match(tooltip.split("<br/>")[2], new RegExp(`background:#C65D00[^>]*></span>日环比 ${series[1].points[0].value}$`));
   assert.doesNotMatch(tooltip, /QPS|\(|<br\/><br\/>/);
   const gapIndex = series[1].points.findIndex((point) => point.value === null);
   assert.equal(option.series[1].data[gapIndex], null);
   assert.match(option.tooltip.formatter([{ seriesName: series[1].name, dataIndex: gapIndex }]),
-    /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}<br\/>日环比：缺口$/);
+    /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}<br\/><span[^>]*background:#C65D00[^>]*><\/span>日环比 缺口$/);
 });
 
 test("多选四条线使用固定独立颜色，取消一项不改变其他颜色", () => {

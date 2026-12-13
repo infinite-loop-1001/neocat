@@ -15,7 +15,7 @@ import org.apache.rocketmq.common.message.MessageExt;
  * RocketMQ 消费钩子：
  *
  * <ul>
- *   <li>先从首条消息 {@code UserProperty} 提取 Trace，再开根事务 {@code TRANSACTION("RocketMQ.Consumer", "<topic>:<group>")}；</li>
+ *   <li>每次消费开启独立的 {@code MessageTree}，根事务为 {@code TRANSACTION("RocketMQ.Consumer", "<topic>:<group>")}（不与生产端串联 Trace）；</li>
  *   <li>通过 {@code setDurationInMillis} 记录端到端消费延迟 {@code TRANSACTION("RocketMQ.Latency", "<topic>:<group>")}；</li>
  *   <li>{@code consumeMessageAfter} 在 {@code finally} 中必调 {@link NeoCat#clearTrace()}，杜绝线程复用污染。</li>
  * </ul>
@@ -54,7 +54,7 @@ public final class NeoCatRocketMqConsumeHook implements ConsumeMessageHook {
             String group = Objects.isNull(context.getConsumerGroup()) ? "" : context.getConsumerGroup().trim();
             String name = InstrumentationSupport.formatTopicGroup(topic, group);
 
-            NeoCat.extractTrace(first::getUserProperty);
+            NeoCat.clearTrace();
             Transaction tx = NeoCat.newTransaction(CATEGORY_CONSUMER, name);
             tx.addTag("mq.topic", topic);
             if (!group.isBlank()) {

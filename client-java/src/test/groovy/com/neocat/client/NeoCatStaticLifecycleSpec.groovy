@@ -45,13 +45,17 @@ class NeoCatStaticLifecycleSpec extends Specification {
 
     def "ThreadLocal trace 不串线程且 clearTrace 清理线程池关联"() {
         given:
+        def mainTrace = '4bf92f3577b34da6a3ce929d0e0e4736'
+        def mainCaller = '00f067aa0ba902b7'
+        def workerTrace = '9af92f3577b34da6a3ce929d0e0e4736'
+        def workerCaller = 'b7ad6b7169203331'
         def ready = new CountDownLatch(1)
         def release = new CountDownLatch(1)
         def failure = new AtomicReference<Throwable>()
-        NeoCat.attachTrace('main-root', 'main-parent')
+        NeoCat.attachTrace(mainTrace, mainCaller)
         def worker = Thread.start {
             try {
-                NeoCat.attachTrace('worker-root', 'worker-parent')
+                NeoCat.attachTrace(workerTrace, workerCaller)
                 ready.countDown()
                 assert release.await(5, TimeUnit.SECONDS)
                 NeoCat.logEvent('business', 'worker', '0')
@@ -77,13 +81,14 @@ class NeoCatStaticLifecycleSpec extends Specification {
         !worker.alive
         failure.get() == null
         def trees = sender.trees().collectEntries { [(it.getNodes(0).name): it] }
-        trees.main.rootMessageId == 'main-root'
-        trees.main.parentMessageId == 'main-parent'
-        trees.worker.rootMessageId == 'worker-root'
-        trees.worker.parentMessageId == 'worker-parent'
+        trees.main.traceId == mainTrace
+        trees.main.callerNodeId == mainCaller
+        trees.worker.traceId == workerTrace
+        trees.worker.callerNodeId == workerCaller
         trees['main-clean'].rootMessageId == trees['main-clean'].messageId
+        trees['main-clean'].callerNodeId == ''
         trees['worker-clean'].rootMessageId == trees['worker-clean'].messageId
-        trees['worker-clean'].parentMessageId == ''
+        trees['worker-clean'].callerNodeId == ''
 
         cleanup:
         release.countDown()

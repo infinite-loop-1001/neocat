@@ -92,11 +92,17 @@ public class TreeValidator {
         if (isBlankOrTooLong(tree.getMessageId())) {
             return ValidationOutcome.reject(ValidationOutcome.MALFORMED_TREE, "messageId 非法");
         }
+        if (Objects.nonNull(tree.getTraceId()) && tree.getTraceId().length() > MAX_FIELD_LENGTH) {
+            return ValidationOutcome.reject(ValidationOutcome.MALFORMED_TREE, "traceId 过长");
+        }
         if (Objects.nonNull(tree.getRootMessageId()) && tree.getRootMessageId().length() > MAX_FIELD_LENGTH) {
             return ValidationOutcome.reject(ValidationOutcome.MALFORMED_TREE, "rootMessageId 过长");
         }
         if (Objects.nonNull(tree.getParentMessageId()) && tree.getParentMessageId().length() > MAX_FIELD_LENGTH) {
             return ValidationOutcome.reject(ValidationOutcome.MALFORMED_TREE, "parentMessageId 过长");
+        }
+        if (Objects.nonNull(tree.getCallerNodeId()) && tree.getCallerNodeId().length() > MAX_FIELD_LENGTH) {
+            return ValidationOutcome.reject(ValidationOutcome.MALFORMED_TREE, "callerNodeId 过长");
         }
         return ValidationOutcome.ok();
     }
@@ -150,8 +156,7 @@ public class TreeValidator {
             if (Objects.equals(parentId, node.getNodeId()) || Objects.isNull(parent)) {
                 return ValidationOutcome.reject(ValidationOutcome.MALFORMED_TREE, "父节点不存在或引用自身：" + parentId);
             }
-            if (!Objects.equals(parent.getKind(), NodeKind.TRANSACTION)
-                    && !Objects.equals(parent.getKind(), NodeKind.REMOTE_CALL)) {
+            if (!Objects.equals(parent.getKind(), NodeKind.TRANSACTION)) {
                 return ValidationOutcome.reject(ValidationOutcome.MALFORMED_TREE, "父节点必须是有范围的事务节点：" + parentId);
             }
             children.computeIfAbsent(parentId, ignored -> Lists.newArrayList()).add(node.getNodeId());

@@ -17,6 +17,7 @@
 | [06-clickhouse-schema.sql](./06-clickhouse-schema.sql) | ClickHouse DDL（分钟/小时/日周月桶、原始树、Trace 关系、依赖、质量） |
 | [07-config-and-testing.md](./07-config-and-testing.md) | Apollo 配置项、Spock 测试分层与 mock 边界、前端 mock 开关 |
 | [08-task-pairs.md](./08-task-pairs.md) | TDD 任务对（奇数=红单测，偶数=实现）、执行顺序与门禁 |
+| [14-w3c-trace-propagation-and-tree-merge.md](./14-w3c-trace-propagation-and-tree-merge.md) | W3C 传播边界、MessageTree 独立语义、Trace Tree Merge 与双入口重构方案 |
 
 ## 设计推进顺序（大到小）
 

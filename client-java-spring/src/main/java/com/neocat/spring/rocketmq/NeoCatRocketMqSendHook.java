@@ -13,9 +13,9 @@ import org.apache.rocketmq.common.message.Message;
 
 /**
  * RocketMQ 发送钩子：记录 {@code TRANSACTION("RocketMQ.Producer", "<topic>")}
- * 并通过 {@code Message.putUserProperty} 透传 Trace 与 {@code X-NC-Send-Time}。
+ * 并通过 {@code Message.putUserProperty} 写入 {@code X-NC-Send-Time} 用于消费端计算单跳延迟。
  *
- * <p>按设计决策不额外发送 {@code REMOTE_CALL}。
+ * <p>MQ 生产与消费异步解耦，不进行跨服务 Trace 串联。
  */
 public final class NeoCatRocketMqSendHook implements SendMessageHook {
 
@@ -44,7 +44,6 @@ public final class NeoCatRocketMqSendHook implements SendMessageHook {
             if (Objects.nonNull(context.getProducerGroup()) && !context.getProducerGroup().isBlank()) {
                 tx.addTag("mq.producerGroup", context.getProducerGroup().trim());
             }
-            NeoCat.injectTrace(message::putUserProperty);
             message.putUserProperty(TraceHeaders.SEND_TIME, Long.toString(System.currentTimeMillis()));
             CURRENT.set(tx);
         } catch (Throwable ignored) {

@@ -9,6 +9,5 @@ public enum NodeKind {
     TRANSACTION,
     EVENT,
     HEARTBEAT,
-    METRIC,
-    REMOTE_CALL
+    METRIC
 }

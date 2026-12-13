@@ -32,8 +32,11 @@ import com.neocat.platform.api.http.convert.PlatformConvert
 import com.neocat.platform.domain.profile.PlatformProfile
 import com.neocat.query.api.http.MetricCountController
 import com.neocat.query.api.http.ReportController
+import com.neocat.trace.api.http.MessageTreeController
 import com.neocat.trace.api.http.TraceController
 import com.neocat.trace.api.http.convert.TraceConvert
+import com.neocat.trace.domain.tree.TraceNode
+import com.neocat.trace.domain.tree.TraceTree
 import com.neocat.trace.domain.tree.NodeAvailability
 import com.neocat.trace.domain.tree.TraceTreeNode
 import java.time.Instant
@@ -159,7 +162,7 @@ class HttpDtoContractSpec extends Specification {
         given:
         def controllers = [IdentityController, UserAdminController,
             OrgAdminController, PlatformController,
-            CatalogController, TraceController,
+            CatalogController, MessageTreeController, TraceController,
             DashboardController, AlertController,
             ReportController, MetricCountController,
             IngestController]
@@ -227,16 +230,31 @@ class HttpDtoContractSpec extends Specification {
                 ['id','dashboardId','service','targetKind','targetType','targetName','metricLabels','formula','timeRange','thresholdLines','unit'] as Set
     }
 
-    def "Trace 递归 DTO 保留缺失与过期计数、时间数值和 null 原因"() {
+    def "Trace 与 MessageTree DTO 严格不含 span 术语，保留缺失计数与树根标识"() {
         given:
-        def root = new TraceTreeNode('m', 's', 'i', 123,
-                NodeAvailability.PRESENT, null)
-        def assembly = new AssemblyResult(root, false, false)
+        def root = new TraceTreeNode('00f067aa0ba902b7', null, '4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7',
+                's', 'i', 'TRANSACTION', 'URL', 'POST /a', '0', 123L, 45L, '', null,
+                NodeAvailability.PRESENT, null, true)
+        def assembly = new AssemblyResult('4bf92f3577b34da6a3ce929d0e0e4736', null, [root], 0, 0, false, false, false)
+        def single = new TraceTree('4bf92f3577b34da6a3ce929d0e0e4736',
+                '4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7',
+                '4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7', '', '',
+                's', 'i', 123L, 'fp', [new TraceNode('00f067aa0ba902b7', 'TRANSACTION', 'URL', 'POST /a', '0', 123L, 45L, '', [:])])
+        def convert = Mappers.getMapper(TraceConvert)
 
         expect:
-        json.readTree(json.writeValueAsString(Mappers.getMapper(TraceConvert).response('m', assembly))) ==
-                json.readTree('''{"messageId":"m","expired":false,"missingNodes":0,"expiredNodes":0,"children":[
-                    {"messageId":"m","service":"s","instance":"i","availability":"PRESENT","reason":null,
-                     "treeTimestamp":123,"spans":[],"children":[]}]}''')
+        json.readTree(json.writeValueAsString(convert.response(assembly))) ==
+                json.readTree('''{"traceId":"4bf92f3577b34da6a3ce929d0e0e4736","focusMessageId":null,"expired":false,
+                    "missingTrees":0,"expiredTrees":0,"truncated":false,"roots":[
+                    {"nodeId":"00f067aa0ba902b7","parentNodeId":null,"messageId":"4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7",
+                     "service":"s","instance":"i","kind":"TRANSACTION","category":"URL","name":"POST /a","status":"0",
+                     "timestamp":123,"durationMs":45,"detail":"","downstreamService":null,"availability":"PRESENT",
+                     "reason":null,"treeRoot":true,"children":[]}]}''')
+        json.readTree(json.writeValueAsString(convert.messageTreeResponse(single))) ==
+                json.readTree('''{"messageId":"4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7",
+                    "traceId":"4bf92f3577b34da6a3ce929d0e0e4736","rootMessageId":"4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7",
+                    "callerNodeId":"","service":"s","instance":"i","treeTimestamp":123,"expired":false,
+                    "nodes":[{"nodeId":"00f067aa0ba902b7","parentNodeId":null,"kind":"TRANSACTION","category":"URL",
+                    "name":"POST /a","status":"0","durationMs":45,"detail":"","timestamp":123,"downstreamService":null}]}''')
     }
 }

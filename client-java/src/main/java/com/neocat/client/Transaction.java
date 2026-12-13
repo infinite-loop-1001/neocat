@@ -34,6 +34,8 @@ public class Transaction extends ClientMessage implements AutoCloseable {
 
     private final String downstreamService;
 
+    private final String callType;
+
     private final long start;
 
     private String downstreamAddress;
@@ -51,13 +53,14 @@ public class Transaction extends ClientMessage implements AutoCloseable {
     private boolean incomplete;
 
     Transaction(TraceContext context, String type, String name) {
-        this(context, Kind.TRANSACTION, type, name, "");
+        this(context, type, name, "", "");
     }
 
-    Transaction(TraceContext context, Kind kind, String type, String name, String downstreamService) {
-        super(kind, type, name);
+    Transaction(TraceContext context, String category, String name, String downstreamService, String callType) {
+        super(Kind.TRANSACTION, category, name);
         this.children = new ArrayList<>();
         this.downstreamService = Objects.requireNonNullElse(downstreamService, "");
+        this.callType = Objects.requireNonNullElse(callType, "");
         this.downstreamAddress = "";
         this.start = System.nanoTime();
         this.status = SUCCESS;
@@ -196,6 +199,14 @@ public class Transaction extends ClientMessage implements AutoCloseable {
 
     String getDownstreamService() {
         return downstreamService;
+    }
+
+    boolean hasDownstream() {
+        return !downstreamService.isBlank();
+    }
+
+    String getCallType() {
+        return callType.isBlank() ? getType() : callType;
     }
 
     void setDownstreamAddress(String address) {

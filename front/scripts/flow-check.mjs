@@ -298,20 +298,38 @@ async function userJourney() {
   );
   ok("取样 30 条且按时间倒序");
 
-  const trace = await get(`/traces/${samples[0].messageId}`);
-  const missing = findAvailability(trace.children, "MISSING");
-  assert(missing, "Trace 应包含缺失节点");
-  ok("Trace 组装含缺失节点");
+  const messageTree = await get(`/message-trees/${samples[0].messageId}`);
+  assert(messageTree.service === "order", "抽检入口应返回单服务 MessageTree");
+  assert(Array.isArray(messageTree.nodes) && messageTree.nodes.length > 0, "MessageTree 应包含本地消息节点");
+  assert(typeof messageTree.traceId === "string" && messageTree.traceId.length === 32, "MessageTree 应携带 W3C traceId");
+  ok("抽检入口单服务 MessageTree 可查且携带 W3C traceId");
+
+  const trace = await get(`/traces/${messageTree.traceId}`);
+  const missing = findAvailability(trace.roots, "MISSING");
+  assert(missing, "独立 Trace 组装应包含缺失节点");
+  const embeddedPay = findService(trace.roots, "pay");
+  assert(embeddedPay && embeddedPay.treeRoot === true, "下游 pay MessageTree 应直接嵌在对应调用节点下");
+  ok("独立 Trace 查询支持跨服务 Tree Merge 组装与缺失节点表达");
 
   const expiring = samples.find((s) => !s.traceAvailable);
+  await expectError(get(`/message-trees/${expiring.messageId}`), "TRACE_EXPIRED", "过期 MessageTree");
   await expectError(get(`/traces/${expiring.messageId}`), "TRACE_EXPIRED", "过期 Trace");
-  ok("过期 Trace 返回 410 不可打开");
+  ok("过期 MessageTree 与 Trace 均返回 410 不可打开");
 }
 
 function findAvailability(nodes, availability) {
   for (const node of nodes) {
     if (node.availability === availability) return node;
     const child = findAvailability(node.children ?? [], availability);
+    if (child) return child;
+  }
+  return null;
+}
+
+function findService(nodes, service) {
+  for (const node of nodes) {
+    if (node.service === service) return node;
+    const child = findService(node.children ?? [], service);
     if (child) return child;
   }
   return null;

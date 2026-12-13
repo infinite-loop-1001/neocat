@@ -1,38 +1,55 @@
 package com.neocat.trace.domain.tree.result;
 
+import java.util.List;
 import java.util.Objects;
 
+import com.google.common.collect.Lists;
+import com.neocat.trace.domain.tree.TraceTreeNode;
 import lombok.EqualsAndHashCode;
 import lombok.Getter;
 import lombok.ToString;
+import org.apache.commons.collections4.CollectionUtils;
 import org.springframework.modulith.NamedInterface;
-import com.neocat.trace.domain.tree.TraceTreeNode;
 
 /**
- * 组装结果。
- *
- * <p>root：根节点；树完全不可用时为 null。
- * <p>expired：种子树已过期（曾收到但超期）。
- * <p>missing：种子树从未收到。
+ * 跨服务 Trace 组合结果。
  */
 @NamedInterface("trace")
 @Getter
 @EqualsAndHashCode
 @ToString
 public class AssemblyResult {
-    private final TraceTreeNode root;
+
+    private final String traceId;
+
+    private final String focusMessageId;
+
+    private final List<TraceTreeNode> roots;
+
+    private final long missingTrees;
+
+    private final long expiredTrees;
+
+    private final boolean truncated;
 
     private final boolean expired;
 
     private final boolean missing;
 
-    public AssemblyResult(TraceTreeNode root, boolean expired, boolean missing) {
-        this.root = root;
+    public AssemblyResult(String traceId, String focusMessageId, List<TraceTreeNode> roots,
+                          long missingTrees, long expiredTrees, boolean truncated,
+                          boolean expired, boolean missing) {
+        this.traceId = traceId;
+        this.focusMessageId = focusMessageId;
+        this.roots = Objects.isNull(roots) ? Lists.newArrayList() : roots;
+        this.missingTrees = missingTrees;
+        this.expiredTrees = expiredTrees;
+        this.truncated = truncated;
         this.expired = expired;
         this.missing = missing;
     }
 
     public boolean usable() {
-        return Objects.nonNull(root);
+        return CollectionUtils.isNotEmpty(roots);
     }
 }

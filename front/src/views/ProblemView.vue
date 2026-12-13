@@ -62,7 +62,7 @@
                       :class="`band-${glyphAt(index, row.samples.length)}`"
                       type="button"
                       :title="tooltip(sample)"
-                      @click.stop="openTrace(sample.messageId)"
+                      @click.stop="openMessageTree(sample.messageId)"
                     >
                       {{ glyphAt(index, row.samples.length) }}
                     </button>
@@ -151,8 +151,8 @@ function onRange(payload: { range: string }) {
   void load();
 }
 
-async function openTrace(messageId: string) {
-  await router.push(`/trace/${messageId}`);
+async function openMessageTree(messageId: string) {
+  await router.push(`/message-trees/${encodeURIComponent(messageId)}`);
 }
 
 /** 点 Name 进入 Problem 趋势页；`:type` 用后端原始枚举，与 `/reports/series` 的 type 一致。 */

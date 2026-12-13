@@ -52,7 +52,8 @@ class NeoCatExpressivenessSpec extends Specification {
         nodes.size() == 3
 
         nodes[0].tagsMap == ["http.status": "200", region: "cn-east"]
-        nodes[1].kind == Kind.REMOTE_CALL
+        nodes[1].kind == Kind.TRANSACTION
+        nodes[1].category == "CALL"
         nodes[1].remoteCall.downstreamService == "pay"
         nodes[1].remoteCall.downstreamAddress == "10.0.0.12:8080"
         nodes[1].tagsMap == ["http.status": "201"]
@@ -92,7 +93,8 @@ class NeoCatExpressivenessSpec extends Specification {
 
         then:
         def node = sender.trees()[0].getNodes(0)
-        node.kind == Kind.REMOTE_CALL
+        node.kind == Kind.TRANSACTION
+        node.category == "CALL"
         node.status == Transaction.FAILURE
         node.remoteCall.status == Transaction.FAILURE
         node.remoteCall.downstreamAddress == "10.0.0.21:9000"
@@ -210,15 +212,21 @@ class NeoCatExpressivenessSpec extends Specification {
 
     // ── 框架无关 Trace 传播出口（T2.2）────────────────────────
 
-    def "injectTrace 与 extractTrace 串联多跳调用链路，并支持 currentTraceId 读取"() {
+    def "injectTrace 与 extractTrace 以 W3C traceparent/tracestate 精确按调用节点串联多跳链路"() {
         given:
         Map<String, String> wireAB = [:]
         Map<String, String> wireBC = [:]
+        String upstreamTraceState = "envoy=abc,congo=t61rcWkgMzE"
 
         expect: "无活动树时 currentTraceId 返回空串"
         NeoCat.currentTraceId() == ""
 
-        when: "服务 A 创建根事务和出站调用，注入 Trace 到 wireAB"
+        when: "服务 A 接收外部网关的 W3C 头，创建根事务和出站调用，注入 W3C 头到 wireAB"
+        NeoCat.extractTrace { key ->
+            if (key == TraceHeaders.TRACEPARENT) return "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00"
+            if (key == TraceHeaders.TRACESTATE) return upstreamTraceState
+            return null
+        }
         String traceIdInA
         try (def txA = NeoCat.newTransaction("URL", "GET /checkout")) {
             traceIdInA = NeoCat.currentTraceId()
@@ -238,42 +246,56 @@ class NeoCatExpressivenessSpec extends Specification {
         }
         NeoCat.clearTrace()
 
-        and: "服务 C 从全小写 header 中提取 wireBC"
-        Map<String, String> lowercaseWireBC = wireBC.collectEntries { k, v -> [k.toLowerCase(Locale.ROOT), v] }
-        NeoCat.extractTrace { key -> lowercaseWireBC[key] }
+        and: "服务 C 提取 wireBC"
+        NeoCat.extractTrace { key -> wireBC[key] }
         try (def txC = NeoCat.newTransaction("URL", "POST /ledger")) {
             // 业务执行
         }
         NeoCat.clearTrace()
         NeoCat.awaitFlush(2000)
 
-        then: "三棵树共享同一 rootMessageId 且父子关系准确串联"
+        then: "三棵树共享同一 W3C traceId，且下游 callerNodeId 精准指向对应上游 CALL 事务的 nodeId，同时透传 trace-flags 与 tracestate"
         NeoCat.currentTraceId() == ""
         sender.trees().size() == 3
         def treeA = sender.trees()[0]
         def treeB = sender.trees()[1]
         def treeC = sender.trees()[2]
 
-        traceIdInA == treeA.messageId
-        traceIdBeforeRootB == treeA.messageId
-        wireAB[TraceHeaders.ROOT_ID] == treeA.messageId
-        wireAB[TraceHeaders.PARENT_ID] == treeA.messageId
+        def callNodeAB = treeA.getNodes(1)
+        def callNodeBC = treeB.getNodes(1)
 
-        treeB.rootMessageId == treeA.messageId
-        treeB.parentMessageId == treeA.messageId
+        traceIdInA == "4bf92f3577b34da6a3ce929d0e0e4736"
+        traceIdBeforeRootB == "4bf92f3577b34da6a3ce929d0e0e4736"
 
-        treeC.rootMessageId == treeA.messageId
-        treeC.parentMessageId == treeB.messageId
+        wireAB[TraceHeaders.TRACEPARENT] == "00-4bf92f3577b34da6a3ce929d0e0e4736-${callNodeAB.nodeId}-00"
+        wireAB[TraceHeaders.TRACESTATE] == upstreamTraceState
+
+        treeA.traceId == "4bf92f3577b34da6a3ce929d0e0e4736"
+        treeA.callerNodeId == "00f067aa0ba902b7"
+
+        treeB.traceId == "4bf92f3577b34da6a3ce929d0e0e4736"
+        treeB.callerNodeId == callNodeAB.nodeId
+
+        treeC.traceId == "4bf92f3577b34da6a3ce929d0e0e4736"
+        treeC.callerNodeId == callNodeBC.nodeId
+        wireBC[TraceHeaders.TRACESTATE] == upstreamTraceState
     }
 
-    def "extractTrace 兼容缺失 root 回退 parent，且非法超长头与异常回调均被安全吞掉"() {
-        when: "仅提供 parent header"
-        NeoCat.extractTrace { key -> key == TraceHeaders.PARENT_ID ? "upstream-only-parent" : null }
-        NeoCat.logEvent("business", "only-parent", Event.SUCCESS)
+    def "extractTrace 拒绝非法 traceparent 且丢弃旧 tracestate，异常回调均被安全吞掉"() {
+        when: "非法的 traceparent 与旧 tracestate 一起被忽略"
+        NeoCat.extractTrace { key ->
+            if (key == TraceHeaders.TRACEPARENT) return "00-00000000000000000000000000000000-00f067aa0ba902b7-01"
+            if (key == TraceHeaders.TRACESTATE) return "envoy=stale"
+            return null
+        }
+        Map<String, String> outHeaders = [:]
+        try (def tx = NeoCat.newTransaction("URL", "invalid-upstream")) {
+            NeoCat.injectTrace { k, v -> outHeaders[k] = v }
+        }
         NeoCat.clearTrace()
 
         and: "超长 header 被忽略"
-        NeoCat.extractTrace { key -> "x" * 300 }
+        NeoCat.extractTrace { key -> "x" * 5000 }
         NeoCat.logEvent("business", "oversized-header", Event.SUCCESS)
         NeoCat.clearTrace()
 
@@ -289,9 +311,10 @@ class NeoCatExpressivenessSpec extends Specification {
         then:
         noExceptionThrown()
         sender.trees().size() == 3
-        sender.trees()[0].rootMessageId == "upstream-only-parent"
-        sender.trees()[0].parentMessageId == "upstream-only-parent"
-        sender.trees()[1].parentMessageId == ""
+        sender.trees()[0].callerNodeId == ""
+        sender.trees()[0].rootMessageId == sender.trees()[0].messageId
+        !outHeaders.containsKey(TraceHeaders.TRACESTATE)
+        sender.trees()[1].callerNodeId == ""
         sender.trees()[1].rootMessageId == sender.trees()[1].messageId
     }
 }

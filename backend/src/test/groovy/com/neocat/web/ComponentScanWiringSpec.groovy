@@ -94,7 +94,7 @@ class ComponentScanWiringSpec extends Specification {
 
         then:
         context.getBeansOfType(Clock).isEmpty()
-        context.getBeansWithAnnotation(RestController).size() == 11
+        context.getBeansWithAnnotation(RestController).size() == 12
         context.getBean(RealtimeConsumer).analyzers()*.domain().toSet() ==
                 ['transaction', 'event', 'problem', 'heartbeat', 'metric', 'dependency', 'trace'] as Set
         !context.getBean(RealtimeConsumerLoop).running

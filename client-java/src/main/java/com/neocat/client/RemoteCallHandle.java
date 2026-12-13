@@ -1,18 +1,18 @@
 package com.neocat.client;
 
-import com.neocat.protocol.ingest.v1.Kind;
-
 /**
- * 远程调用的返回句柄；与本地 Transaction 共用 Context 生命周期。
+ * 远程调用事务的便捷句柄；底层仍是 {@code TRANSACTION}（{@code category = "CALL"}）并携带下游元信息。
  *
  * <p>实现 {@link AutoCloseable}，{@link #close()} 委托 {@link #complete()} 且不抛受检异常。
  */
 public final class RemoteCallHandle implements AutoCloseable {
 
+    static final String CALL_CATEGORY = "CALL";
+
     private final Transaction transaction;
 
     RemoteCallHandle(TraceContext context, String downstreamService, String callType, String name) {
-        this.transaction = new Transaction(context, Kind.REMOTE_CALL, callType, name, downstreamService);
+        this.transaction = new Transaction(context, CALL_CATEGORY, name, downstreamService, callType);
     }
 
     public void setStatus(String status) {

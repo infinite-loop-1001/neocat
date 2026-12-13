@@ -1,6 +1,7 @@
 package com.neocat.spring;
 
 import java.util.ArrayList;
+import java.util.Enumeration;
 import java.util.List;
 import java.util.Objects;
 
@@ -109,7 +110,7 @@ public final class NeoCatWebInterceptor implements AsyncHandlerInterceptor {
             NeoCat.clearTrace();
             return true;
         }
-        NeoCat.extractTrace(request::getHeader);
+        NeoCat.extractTrace(name -> readHeader(request, name));
         Transaction transaction = NeoCat.newTransaction(category, nameOf(request));
         request.setAttribute(TRANSACTION_ATTRIBUTE, transaction);
         bindMdc(request);
@@ -196,6 +197,29 @@ public final class NeoCatWebInterceptor implements AsyncHandlerInterceptor {
      * <p>优先使用 Spring MVC 匹配出的路由模板（如 {@code /api/orgs/{id}}），避免路径参数造成高基数；
      * 未命中路由模板（如静态资源或无路由属性的直调场景）时回退为不含查询串的请求 URI。
      */
+    @Nullable
+    private static String readHeader(HttpServletRequest request, String name) {
+        Enumeration<String> values = request.getHeaders(name);
+        if (Objects.isNull(values) || !values.hasMoreElements()) {
+            return request.getHeader(name);
+        }
+        String first = values.nextElement();
+        if (!values.hasMoreElements()) {
+            return first;
+        }
+        StringBuilder merged = new StringBuilder(Objects.requireNonNullElse(first, ""));
+        while (values.hasMoreElements()) {
+            String next = values.nextElement();
+            if (Objects.nonNull(next) && !next.isBlank()) {
+                if (!merged.isEmpty()) {
+                    merged.append(',');
+                }
+                merged.append(next.trim());
+            }
+        }
+        return merged.toString();
+    }
+
     private String nameOf(HttpServletRequest request) {
         Object bestPattern = request.getAttribute(HandlerMapping.BEST_MATCHING_PATTERN_ATTRIBUTE);
         if (bestPattern instanceof String pattern && !pattern.isBlank()) {

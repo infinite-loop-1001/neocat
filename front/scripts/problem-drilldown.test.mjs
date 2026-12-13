@@ -75,7 +75,7 @@ test("Problem 页面用同一套标签，下钻用后端原始枚举，取样点
 
   const { source: template, compiled } = compileComponentTemplate("../src/views/ProblemView.vue");
   assert.match(template, /@click="openSeries\(group\.rawCategory, row\.name\)"/);
-  assert.match(template, /@click\.stop="openTrace\(sample\.messageId\)"/);
+  assert.match(template, /@click\.stop="openMessageTree\(sample\.messageId\)"/);
   assert.equal(compiled.errors.length, 0);
 });
 

@@ -6,20 +6,100 @@
         <span>NeoCat</span>
       </router-link>
 
-      <nav class="product-nav" aria-label="系统导航">
-        <router-link to="/services">服务报表</router-link>
-        <router-link to="/dashboards">组织大盘</router-link>
-        <router-link to="/alerts">告警</router-link>
-      </nav>
+      <div ref="servicePickerRef" class="service-picker">
+        <button
+          class="service-picker-trigger"
+          :class="{ 'is-open': serviceMenuOpen }"
+          type="button"
+          aria-haspopup="listbox"
+          :aria-expanded="serviceMenuOpen"
+          aria-label="选择服务"
+          @click="toggleServiceMenu"
+        >
+          <span class="service-picker-label">服务</span>
+          <span class="service-picker-value mono">{{ service || "选择服务" }}</span>
+          <span v-if="activeService" class="service-picker-count mono">{{ activeService.instances.length }}</span>
+          <svg
+            class="service-picker-chevron"
+            viewBox="0 0 16 16"
+            width="12"
+            height="12"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.5"
+            aria-hidden="true"
+          >
+            <path d="M4 6l4 4 4-4" />
+          </svg>
+        </button>
 
-      <div class="app-context">
-        <span class="app-context-label">当前服务</span>
-        <span class="context-service">{{ service || "未选择" }}</span>
-        <span v-if="timezone" class="context-tz">TZ {{ timezone }}</span>
+        <div v-if="serviceMenuOpen" class="service-picker-menu">
+          <div class="service-picker-search">
+            <svg
+              class="service-picker-search-icon"
+              viewBox="0 0 16 16"
+              width="13"
+              height="13"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.5"
+              aria-hidden="true"
+            >
+              <circle cx="7" cy="7" r="4.5" />
+              <path d="M10.5 10.5L14 14" />
+            </svg>
+            <input
+              ref="serviceSearchInput"
+              v-model="q"
+              class="field service-picker-input"
+              placeholder="模糊检索服务（如 ord / gw / py）"
+              aria-label="模糊检索服务"
+              @keydown="onServiceSearchKeydown"
+            />
+            <button
+              v-if="q"
+              class="service-picker-clear"
+              type="button"
+              aria-label="清空检索词"
+              @click="q = ''"
+            >
+              ×
+            </button>
+          </div>
+
+          <div class="service-picker-list" role="listbox" aria-label="服务列表">
+            <button
+              v-for="(s, idx) in filteredServices"
+              :key="s.name"
+              type="button"
+              role="option"
+              class="service-picker-option"
+              :class="{ 'is-active': s.name === service, 'is-highlighted': idx === highlightedIndex }"
+              :aria-selected="s.name === service"
+              @click="selectService(s.name)"
+              @mouseenter="highlightedIndex = idx"
+            >
+              <span class="service-picker-option-name mono">{{ s.name }}</span>
+              <span class="service-picker-option-meta mono">{{ s.instances.length }} 实例</span>
+            </button>
+            <p v-if="!filteredServices.length" class="service-picker-empty">
+              未找到匹配「{{ q }}」的服务
+            </p>
+          </div>
+
+          <div class="service-picker-foot">
+            <router-link class="service-picker-all" to="/services" @click="closeServiceMenu">
+              查看全部服务（{{ services.length }}）→
+            </router-link>
+          </div>
+        </div>
       </div>
 
+      <div class="masthead-spacer" />
+
       <div class="masthead-actions">
-        <div v-if="isAdmin" class="admin-pop">
+        <span v-if="timezone" class="context-tz">TZ {{ timezone }}</span>
+        <div v-if="isAdmin" ref="adminPopRef" class="admin-pop">
           <button class="icon-button" type="button" aria-label="管理" title="系统管理" @click="adminOpen = !adminOpen">
             <svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true">
               <circle cx="8" cy="8" r="2.4" />
@@ -43,14 +123,14 @@
     </header>
 
     <div class="page">
-      <aside class="side-rail" aria-label="监控域导航">
+      <aside class="side-rail" aria-label="系统与监控域导航">
         <p class="side-title">MONITOR DOMAIN</p>
         <div class="rail-list">
           <router-link
             v-for="domain in domains"
             :key="domain.kind"
             class="rail-link"
-            :class="{ 'is-active': kind === domain.kind }"
+            :class="{ 'is-active': isServiceRoute && kind === domain.kind }"
             :to="domainPath(domain.kind)"
           >
             <span class="rail-link-label">
@@ -82,25 +162,36 @@
 
         <hr class="side-divider" />
 
-        <div class="side-section-head">
-          <p class="side-title">SERVICES</p>
-          <span class="side-count">{{ services.length }}</span>
-        </div>
-        <div class="rail-search">
-          <input v-model="q" class="field app-search" placeholder="搜索服务" aria-label="搜索服务" />
-        </div>
-        <div class="rail-apps">
+        <p class="side-title">GLOBAL</p>
+        <nav class="rail-list" aria-label="全局导航">
           <router-link
-            v-for="s in filteredServices"
-            :key="s.name"
+            v-for="item in globalNavItems"
+            :key="item.key"
             class="rail-link"
-            :class="{ 'is-active': s.name === service }"
-            :to="`/svc/${s.name}/${kind.toLowerCase()}`"
+            :class="{ 'is-active': isGlobalActive(item.to) }"
+            :to="item.to"
           >
-            <span class="rail-link-label mono">{{ s.name }}</span>
-            <span class="rail-count">{{ s.instances.length }}</span>
+            <span class="rail-link-label">
+              <svg v-if="item.key === 'TRACE'" class="rail-icon" viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true">
+                <circle cx="3.5" cy="4" r="1.5" />
+                <circle cx="12.5" cy="4" r="1.5" />
+                <circle cx="12.5" cy="12" r="1.5" />
+                <path d="M5 4h6M3.5 5.5v4.5a2 2 0 0 0 2 2H11" />
+              </svg>
+              <svg v-else-if="item.key === 'DASHBOARDS'" class="rail-icon" viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true">
+                <rect x="2" y="2" width="5" height="5" />
+                <rect x="9" y="2" width="5" height="5" />
+                <rect x="2" y="9" width="5" height="5" />
+                <rect x="9" y="9" width="5" height="5" />
+              </svg>
+              <svg v-else class="rail-icon" viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true">
+                <path d="M8 2a4 4 0 0 0-4 4v2.8L2.5 11h11L12 8.8V6a4 4 0 0 0-4-4z" />
+                <path d="M6.5 12.8a1.6 1.6 0 0 0 3 0" />
+              </svg>
+              <span>{{ item.label }}</span>
+            </span>
           </router-link>
-        </div>
+        </nav>
       </aside>
 
       <main class="workspace">
@@ -111,9 +202,10 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from "vue";
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { api } from "../api";
+import { filterServicesFuzzy } from "../domain/service-search";
 
 interface ServiceRow {
   name: string;
@@ -126,8 +218,13 @@ const me = ref("");
 const role = ref("");
 const q = ref("");
 const adminOpen = ref(false);
+const serviceMenuOpen = ref(false);
+const highlightedIndex = ref(0);
 const services = ref<ServiceRow[]>([]);
 const timezone = ref("");
+const servicePickerRef = ref<HTMLElement | null>(null);
+const adminPopRef = ref<HTMLElement | null>(null);
+const serviceSearchInput = ref<HTMLInputElement | null>(null);
 
 /** PRD 支持的服务报表域（不含已排除的应用总览、Business、Hosts）。 */
 const domains = [
@@ -139,24 +236,91 @@ const domains = [
   { kind: "DEPENDENCY", label: "Dependency" },
 ];
 
+/** 跨服务与全局入口，统一置于侧边栏。 */
+const globalNavItems = [
+  { key: "TRACE", label: "Trace 查询", to: "/trace" },
+  { key: "DASHBOARDS", label: "组织大盘", to: "/dashboards" },
+  { key: "ALERTS", label: "告警", to: "/alerts" },
+];
+
 const service = computed(() => (route.params.service as string) ?? "");
+const isServiceRoute = computed(() => route.path.startsWith("/svc/"));
 const kind = computed(() => {
   const segments = route.path.split("/");
   const found = domains.find((d) => d.kind.toLowerCase() === segments[3]);
   return found?.kind ?? "TRANSACTION";
 });
 
+const activeService = computed(() =>
+  services.value.find((item) => item.name === service.value) ?? null,
+);
+
 const isAdmin = computed(() => role.value === "ADMIN" || role.value === "SUPER_ADMIN");
 
-const filteredServices = computed(() => {
-  const keyword = q.value.trim().toLowerCase();
-  return keyword ? services.value.filter((s) => s.name.toLowerCase().includes(keyword)) : services.value;
-});
+const filteredServices = computed(() => filterServicesFuzzy(services.value, q.value));
 
 function domainPath(domainKind: string): string {
   const target = service.value || services.value[0]?.name;
   if (!target) return "/services";
   return `/svc/${target}/${domainKind.toLowerCase()}`;
+}
+
+function isGlobalActive(prefix: string): boolean {
+  return route.path === prefix || route.path.startsWith(`${prefix}/`);
+}
+
+async function toggleServiceMenu() {
+  serviceMenuOpen.value = !serviceMenuOpen.value;
+  if (serviceMenuOpen.value) {
+    adminOpen.value = false;
+    highlightedIndex.value = 0;
+    await nextTick();
+    serviceSearchInput.value?.focus();
+  }
+}
+
+function closeServiceMenu() {
+  serviceMenuOpen.value = false;
+  q.value = "";
+}
+
+async function selectService(serviceName: string) {
+  const targetKind = isServiceRoute.value ? kind.value.toLowerCase() : "transaction";
+  closeServiceMenu();
+  await router.push(`/svc/${serviceName}/${targetKind}`);
+}
+
+function onServiceSearchKeydown(event: KeyboardEvent) {
+  const total = filteredServices.value.length;
+  if (event.key === "Escape") {
+    event.preventDefault();
+    closeServiceMenu();
+    return;
+  }
+  if (!total) return;
+  if (event.key === "ArrowDown") {
+    event.preventDefault();
+    highlightedIndex.value = (highlightedIndex.value + 1) % total;
+  } else if (event.key === "ArrowUp") {
+    event.preventDefault();
+    highlightedIndex.value = (highlightedIndex.value - 1 + total) % total;
+  } else if (event.key === "Enter") {
+    event.preventDefault();
+    const target = filteredServices.value[highlightedIndex.value] ?? filteredServices.value[0];
+    if (target) {
+      void selectService(target.name);
+    }
+  }
+}
+
+function handleDocumentClick(event: MouseEvent) {
+  const target = event.target as Node | null;
+  if (serviceMenuOpen.value && servicePickerRef.value && target && !servicePickerRef.value.contains(target)) {
+    closeServiceMenu();
+  }
+  if (adminOpen.value && adminPopRef.value && target && !adminPopRef.value.contains(target)) {
+    adminOpen.value = false;
+  }
 }
 
 async function load() {
@@ -182,6 +346,25 @@ async function logout() {
   }
 }
 
-onMounted(load);
-watch(() => route.path, load);
+watch(q, () => {
+  highlightedIndex.value = 0;
+});
+
+onMounted(() => {
+  void load();
+  if (typeof document !== "undefined") {
+    document.addEventListener("mousedown", handleDocumentClick);
+  }
+});
+
+onUnmounted(() => {
+  if (typeof document !== "undefined") {
+    document.removeEventListener("mousedown", handleDocumentClick);
+  }
+});
+
+watch(() => route.path, () => {
+  closeServiceMenu();
+  void load();
+});
 </script>

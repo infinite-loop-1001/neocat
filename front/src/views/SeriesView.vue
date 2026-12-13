@@ -45,9 +45,9 @@
                     v-if="sample.traceAvailable"
                     class="btn btn-ghost btn-sm"
                     type="button"
-                    @click="openTrace(sample.messageId)"
+                    @click="openMessageTree(sample.messageId)"
                   >
-                    查看 Trace
+                    查看消息树
                   </button>
                   <span v-else class="status warn">原始树已过期</span>
                 </td>
@@ -265,8 +265,8 @@ async function loadMachines(serviceName: string): Promise<MachineOption[]> {
   return instances.map((instance) => ({ instance }));
 }
 
-async function openTrace(messageId: string) {
-  await router.push(`/trace/${messageId}`);
+async function openMessageTree(messageId: string) {
+  await router.push(`/message-trees/${encodeURIComponent(messageId)}`);
 }
 
 onMounted(load);

@@ -16,9 +16,9 @@ import org.apache.kafka.common.header.Headers;
 
 /**
  * Kafka {@link Producer} 代理工厂：记录 {@code TRANSACTION("Kafka.Producer", "<topic>")}
- * 并向消息 {@link Headers} 注入 {@code X-NC-Root-Id}、{@code X-NC-Parent-Id} 与 {@code X-NC-Send-Time}。
+ * 并向消息 {@link Headers} 写入 {@code X-NC-Send-Time} 用于消费端计算单跳延迟。
  *
- * <p>按设计决策不额外发送 {@code REMOTE_CALL}。
+ * <p>MQ 生产与消费异步解耦，不进行跨服务 Trace 串联。
  */
 public final class NeoCatKafkaProducerProxy {
 
@@ -96,7 +96,6 @@ public final class NeoCatKafkaProducerProxy {
                 if (Objects.isNull(headers)) {
                     return;
                 }
-                NeoCat.injectTrace((key, value) -> setHeader(headers, key, value));
                 setHeader(headers, TraceHeaders.SEND_TIME, Long.toString(System.currentTimeMillis()));
             } catch (Throwable ignored) {
                 // Header 注入失败不影响消息发送。

@@ -32,20 +32,28 @@ final class LocalMessageTree {
 
     private final String instance;
 
+    private final String traceId;
+
     private final String messageId;
 
     private final String rootMessageId;
 
-    private final String parentMessageId;
+    private final String callerNodeId;
 
     private ClientMessage message;
 
-    LocalMessageTree(String service, String instance, String messageId, String root, String parent) {
+    LocalMessageTree(String service, String instance, String traceId, String messageId,
+                     String rootMessageId, String callerNodeId) {
         this.service = Objects.requireNonNull(service);
         this.instance = Objects.requireNonNull(instance);
+        this.traceId = Objects.requireNonNull(traceId);
         this.messageId = Objects.requireNonNull(messageId);
-        this.rootMessageId = root.isBlank() ? messageId : root;
-        this.parentMessageId = Objects.requireNonNull(parent);
+        this.rootMessageId = Objects.requireNonNullElse(rootMessageId, "");
+        this.callerNodeId = Objects.requireNonNullElse(callerNodeId, "");
+    }
+
+    String getTraceId() {
+        return traceId;
     }
 
     String getMessageId() {
@@ -54,6 +62,10 @@ final class LocalMessageTree {
 
     String getRootMessageId() {
         return rootMessageId;
+    }
+
+    String getCallerNodeId() {
+        return callerNodeId;
     }
 
     ClientMessage getMessage() {
@@ -69,7 +81,8 @@ final class LocalMessageTree {
      */
     MessageTree toProtocol() {
         MessageTree.Builder tree = MessageTree.newBuilder().setServiceName(service).setInstanceId(instance)
-                .setMessageId(messageId).setRootMessageId(rootMessageId).setParentMessageId(parentMessageId);
+                .setTraceId(traceId).setMessageId(messageId)
+                .setRootMessageId(rootMessageId).setCallerNodeId(callerNodeId);
         Deque<ClientMessage> pendingMessages = new ArrayDeque<>();
         Deque<String> pendingParentNodeIds = new ArrayDeque<>();
         pendingMessages.push(Objects.requireNonNull(message));
@@ -110,11 +123,11 @@ final class LocalMessageTree {
             if (Objects.nonNull(exception)) {
                 node.setException(buildExceptionInfo(exception));
             }
-            if (Objects.equals(message.getKind(), Kind.REMOTE_CALL)) {
+            if (transaction.hasDownstream()) {
                 node.setRemoteCall(RemoteCall.newBuilder()
                         .setDownstreamService(transaction.getDownstreamService())
                         .setDownstreamAddress(transaction.getDownstreamAddress())
-                        .setCallType(Objects.requireNonNullElse(transaction.getType(), ""))
+                        .setCallType(Objects.requireNonNullElse(transaction.getCallType(), ""))
                         .setStatus(node.getStatus()).build());
             }
             if (transaction.isIncomplete()) {

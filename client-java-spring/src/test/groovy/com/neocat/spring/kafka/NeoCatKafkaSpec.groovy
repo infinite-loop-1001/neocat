@@ -49,7 +49,7 @@ class NeoCatKafkaSpec extends Specification {
         return TestIngestDecoder.parseTrees(payloads)
     }
 
-    def "Kafka 生产到消费完整透传 Trace 与 SendTime，按 topic:group 记录 Consumer 与 Latency 且不发 REMOTE_CALL"() {
+    def "Kafka 生产与消费解耦不串联 Trace，仅传递 SendTime 并按 topic:group 记录 Consumer 与 Latency"() {
         given:
         ProducerRecord<String, String> captured = null
         def rawProducer = Stub(Producer) {
@@ -83,23 +83,24 @@ class NeoCatKafkaSpec extends Specification {
         interceptor.intercept(consumerRecord, consumer)
         interceptor.afterRecord(consumerRecord, consumer)
 
-        then: "生产端：无 REMOTE_CALL，仅有 URL + Kafka.Producer(orders)"
+        then: "生产端：不注入 traceparent，仅有 URL + Kafka.Producer(orders)"
         NeoCat.currentTraceId() == ""
+        captured.headers().lastHeader(TraceHeaders.TRACEPARENT) == null
         def list = trees()
         list.size() == 2
 
         def producerTree = list[0]
-        producerTree.nodesList.every { it.kind != TestIngestDecoder.kind('REMOTE_CALL') }
         def producerNode = producerTree.getNodes(1)
         producerNode.kind == TestIngestDecoder.kind('TRANSACTION')
         producerNode.category == "Kafka.Producer"
         producerNode.name == "orders"
         producerNode.tagsMap["mq.topic"] == "orders"
 
-        and: "消费端：串联上游 Trace，且 Consumer 与 Latency 均为 orders:billing-group"
+        and: "消费端：开启独立新 Trace（不与生产端串联），且 Consumer 与 Latency 均为 orders:billing-group"
         def consumerTree = list[1]
-        consumerTree.rootMessageId == producerTree.rootMessageId
-        consumerTree.parentMessageId == producerTree.messageId
+        consumerTree.traceId != producerTree.traceId
+        consumerTree.callerNodeId == ""
+        consumerTree.rootMessageId == consumerTree.messageId
         consumerTree.nodesCount == 2
 
         def consumerNode = consumerTree.getNodes(0)
@@ -121,7 +122,7 @@ class NeoCatKafkaSpec extends Specification {
         given:
         def interceptor = new NeoCatKafkaRecordInterceptor<String, String>()
         def headers = new RecordHeaders()
-        headers.add(TraceHeaders.ROOT_ID, "root-kafka-err".getBytes(StandardCharsets.UTF_8))
+        headers.add(TraceHeaders.TRACEPARENT, "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01".getBytes(StandardCharsets.UTF_8))
         def record = new ConsumerRecord<String, String>(
                 "audit", 0, 1L, System.currentTimeMillis() + 5000L, TimestampType.CREATE_TIME, 0, 0,
                 "k", "v", headers, Optional.empty())

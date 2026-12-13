@@ -131,7 +131,7 @@ class NeoCatShadedCoexistenceSpec extends Specification {
         def mainTree = trees[0]
         mainTree.serviceName == 'coexist-svc'
         mainTree.nodesCount == 5
-        mainTree.nodesList*.kind*.name() == ['TRANSACTION', 'REMOTE_CALL', 'EVENT', 'EVENT', 'METRIC']
+        mainTree.nodesList*.kind*.name() == ['TRANSACTION', 'TRANSACTION', 'EVENT', 'EVENT', 'METRIC']
         mainTree.getNodes(3).hasException()
         mainTree.getNodes(3).exception.exceptionName == 'java.lang.IllegalStateException'
 

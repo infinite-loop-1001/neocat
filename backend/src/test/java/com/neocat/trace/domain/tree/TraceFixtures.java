@@ -1,72 +1,67 @@
 package com.neocat.trace.domain.tree;
 
-import com.google.common.collect.Maps;
-
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Map;
 
-/** 测试数据构造器。 */
+import com.google.common.collect.Maps;
+
+/** 测试数据构造器（W3C traceId + 节点级 callerNodeId 模型）。 */
 public final class TraceFixtures {
+
+    public static final String DEFAULT_TRACE_ID = "4bf92f3577b34da6a3ce929d0e0e4736";
 
     private TraceFixtures() {
     }
 
-    public static TraceNode span(String nodeId, String category, String name,
-                                 String status, long durationMs, long timestamp) {
-        return new TraceNode(nodeId, "TRANSACTION", category, name, status, timestamp, durationMs, null, Maps.newHashMap());
+    public static TraceNode tx(String nodeId, String parentNodeId, String category, String name,
+                               String status, long durationMs, long timestamp, String downstreamService) {
+        return new TraceNode(nodeId, "TRANSACTION", category, name, status, timestamp, durationMs,
+                null, Maps.newHashMap(), parentNodeId, downstreamService);
     }
 
-    /** 一个普通树：单个 URL span。 */
-    public static TraceTree tree(String messageId, String rootMessageId, String parentMessageId,
-                                 String serviceName, Instant at) {
-        return tree(messageId, rootMessageId, parentMessageId, serviceName, at, serviceName + "-ip");
+    public static TraceNode tx(String nodeId, String category, String name,
+                               String status, long durationMs, long timestamp) {
+        return tx(nodeId, null, category, name, status, durationMs, timestamp, null);
     }
 
-    public static TraceTree tree(String messageId, String rootMessageId, String parentMessageId,
-                                 String serviceName, Instant at, String instanceId) {
-        return new TraceTree(messageId, rootMessageId, parentMessageId, serviceName, instanceId,
-                at.toEpochMilli(), "fp-" + messageId,
-                List.of(span("n-1", "URL", "/api", "0", 10L, at.toEpochMilli())));
+    public static TraceTree tree(String traceId, String messageId, String callerNodeId,
+                                 String serviceName, String rootNodeId, Instant at) {
+        return tree(traceId, messageId, callerNodeId, serviceName, serviceName + "-ip", rootNodeId, at);
     }
 
-    public static TraceTree treeAt(String messageId, String rootMessageId, String parentMessageId,
-                                   String serviceName, Instant at) {
-        return tree(messageId, rootMessageId, parentMessageId, serviceName, at);
+    public static TraceTree tree(String traceId, String messageId, String callerNodeId,
+                                 String serviceName, String instanceId, String rootNodeId, Instant at) {
+        return new TraceTree(traceId, messageId, callerNodeId.isEmpty() ? messageId : "", "",
+                callerNodeId, serviceName, instanceId, at.toEpochMilli(), "fp-" + messageId,
+                List.of(tx(rootNodeId, "URL", "/api", "0", 10L, at.toEpochMilli())));
     }
 
-    /** 含指定数量 span 的树。 */
-    public static TraceTree treeWithSpans(String messageId, String rootMessageId, String parentMessageId,
-                                          String serviceName, Instant at, int spanCount) {
-        List<TraceNode> spans = new ArrayList<>();
-        for (int i = 1; i <= spanCount; i++) {
-            spans.add(span("n-" + i, "URL", "/api/" + i, "0", 10L + i, at.toEpochMilli()));
+    public static TraceTree treeWithNodes(String traceId, String messageId, String callerNodeId,
+                                          String serviceName, Instant at, List<TraceNode> nodes) {
+        return new TraceTree(traceId, messageId, callerNodeId.isEmpty() ? messageId : "", "",
+                callerNodeId, serviceName, serviceName + "-ip", at.toEpochMilli(), "fp-" + messageId, nodes);
+    }
+
+    public static TraceTree treeWithRemoteCall(String traceId, String messageId, String callerNodeId,
+                                               String serviceName, String rootNodeId,
+                                               String callNodeId, String downstream,
+                                               long startMs, long durationMs) {
+        TraceNode root = tx(rootNodeId, null, "URL", "/api", "0", 100L, startMs, null);
+        TraceNode call = tx(callNodeId, rootNodeId, "CALL", "POST /" + downstream, "0",
+                durationMs, startMs + 5, downstream);
+        return treeWithNodes(traceId, messageId, callerNodeId, serviceName, Instant.ofEpochMilli(startMs),
+                List.of(root, call));
+    }
+
+    public static TraceTree treeWithManyNodes(String traceId, String messageId, String callerNodeId,
+                                              String serviceName, Instant at, int nodeCount) {
+        List<TraceNode> nodes = new ArrayList<>();
+        nodes.add(tx("root-" + messageId, null, "URL", "/api", "0", 100L, at.toEpochMilli(), null));
+        for (int i = 1; i < nodeCount; i++) {
+            nodes.add(tx("n-" + messageId + "-" + i, "root-" + messageId, "SQL", "sql-" + i,
+                    "0", 5L, at.toEpochMilli() + i, null));
         }
-        return new TraceTree(messageId, rootMessageId, parentMessageId, serviceName, serviceName + "-ip",
-                at.toEpochMilli(), "fp-" + messageId, spans);
-    }
-
-    /** 一棵记录了指向下游服务的 CALL span、但下游树未上报的树。 */
-    public static TraceTree treeWithRemoteCallTo(String messageId, String rootMessageId, String parentMessageId,
-                                                 String serviceName, String downstream, Instant at) {
-        return treeWithRemoteCall(messageId, rootMessageId, parentMessageId, serviceName, downstream,
-                at.toEpochMilli(), 50L, 1);
-    }
-
-    /**
-     * 含 CALL span 的树。
-     *
-     * @param callStartMs  CALL 开始时间（近似 epoch millis）
-     * @param callOffset   在开始时间上的微调，避免每个用例写完整时间戳
-     */
-    public static TraceTree treeWithRemoteCall(String messageId, String rootMessageId, String parentMessageId,
-                                               String serviceName, String downstream,
-                                               long callStartMs, long durationMs, long callOffset) {
-        TraceNode call = new TraceNode("n-call", "REMOTE_CALL", "CALL", downstream, "0",
-                callStartMs + callOffset, durationMs, null, Maps.newHashMap());
-        TraceNode url = span("n-1", "URL", "/api", "0", 100L, callStartMs);
-        return new TraceTree(messageId, rootMessageId, parentMessageId, serviceName, serviceName + "-ip",
-                callStartMs, "fp-" + messageId, List.of(url, call));
+        return treeWithNodes(traceId, messageId, callerNodeId, serviceName, at, nodes);
     }
 }

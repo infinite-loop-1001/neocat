@@ -240,17 +240,19 @@ CREATE TABLE IF NOT EXISTS neocat.nc_raw_tree
 (
     service           LowCardinality(String),
     instance          LowCardinality(String),
-    message_id        String,               -- 全局唯一，树级幂等键
-    root_message_id   String,               -- 跨服务 Trace 根
-    parent_message_id String DEFAULT '',    -- 上游树
+    trace_id          String,               -- W3C 32 位小写 hex，跨服务 Trace 聚合主键
+    message_id        String,               -- 全局唯一，树级幂等键（SDK 默认 <trace_id>-<root_node_id>）
+    root_message_id   String DEFAULT '',    -- 可选：NeoCat 入口树 message_id
+    parent_message_id String DEFAULT '',    -- 可选：兼容保留字段
+    caller_node_id    String DEFAULT '',    -- 触发本次调用的上游 Transaction node_id（W3C 16 位小写 hex）
     tree_timestamp    DateTime64(3, 'UTC'), -- 用于迟到判定与 Trace 过期计算
     fingerprint       FixedString(64),      -- sha256(规范化树内容)，用于幂等冲突判定
-    payload           String,               -- 序列化树（Protobuf bytes 的 base64 或 zstd）
+    payload           String,               -- 序列化树（节点列表 JSON）
     ingested_at       DateTime DEFAULT now()
 )
 ENGINE = MergeTree
 PARTITION BY toYYYYMMDD(tree_timestamp)
-ORDER BY (root_message_id, tree_timestamp, message_id)
+ORDER BY (trace_id, tree_timestamp, message_id)
 TTL toStartOfDay(tree_timestamp) + INTERVAL 7 DAY DELETE
 SETTINGS index_granularity = 8192;
 
@@ -260,18 +262,20 @@ SETTINGS index_granularity = 8192;
 
 CREATE TABLE IF NOT EXISTS neocat.nc_trace_relation
 (
+    trace_id          String,
     message_id        String,
-    root_message_id   String,
+    root_message_id   String DEFAULT '',
     parent_message_id String DEFAULT '',
+    caller_node_id    String DEFAULT '',
     service           LowCardinality(String),
     instance          LowCardinality(String),
     tree_timestamp    DateTime64(3, 'UTC'),
-    root_span_start   DateTime64(3, 'UTC'),  -- 跨服务耗时计算锚点
+    root_node_start   DateTime64(3, 'UTC'),  -- 跨服务耗时计算锚点
     status            LowCardinality(String) DEFAULT 'OK'  -- OK / HAS_FAILURE
 )
 ENGINE = MergeTree
 PARTITION BY toYYYYMMDD(tree_timestamp)
-ORDER BY (root_message_id, tree_timestamp, message_id)
+ORDER BY (trace_id, tree_timestamp, message_id)
 TTL toStartOfDay(tree_timestamp) + INTERVAL 7 DAY DELETE
 SETTINGS index_granularity = 8192;
 

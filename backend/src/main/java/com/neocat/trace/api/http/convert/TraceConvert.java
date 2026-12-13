@@ -1,35 +1,62 @@
 package com.neocat.trace.api.http.convert;
 
-import org.mapstruct.Mapper;
-import org.mapstruct.Mapping;
+import java.util.Objects;
 
 import com.google.common.collect.Lists;
-import com.neocat.trace.api.http.dto.Node;
-import com.neocat.trace.api.http.dto.Span;
+import com.neocat.trace.api.http.dto.MessageNodeDto;
+import com.neocat.trace.api.http.dto.MessageTreeResponse;
+import com.neocat.trace.api.http.dto.TraceNodeDto;
 import com.neocat.trace.api.http.dto.TraceResponse;
 import com.neocat.trace.domain.tree.TraceNode;
+import com.neocat.trace.domain.tree.TraceTree;
 import com.neocat.trace.domain.tree.TraceTreeNode;
 import com.neocat.trace.domain.tree.result.AssemblyResult;
+import org.mapstruct.Mapper;
+import org.mapstruct.Mapping;
+import org.mapstruct.Named;
 
 @Mapper(componentModel = "spring")
 public interface TraceConvert {
 
-    default TraceResponse response(String messageId, AssemblyResult result) {
-        return new TraceResponse(messageId, false, result.usable()
-                ? Lists.newArrayList(node(result.getRoot())) : Lists.newArrayList(),
-                result.usable() ? result.getRoot().countMissing() : 0,
-                result.usable() ? result.getRoot().countExpired() : 0);
+    default MessageTreeResponse messageTreeResponse(TraceTree tree) {
+        return new MessageTreeResponse(
+                tree.getMessageId(),
+                tree.effectiveTraceId(),
+                tree.getRootMessageId(),
+                tree.getCallerNodeId(),
+                tree.getServiceName(),
+                tree.getInstanceId(),
+                tree.getTreeTimestamp(),
+                false,
+                tree.getNodes().stream().map(this::messageNode).toList());
     }
 
-    @Mapping(target = "messageId", expression = "java(source.messageId())")
-    @Mapping(target = "service", expression = "java(source.serviceName())")
-    @Mapping(target = "instance", expression = "java(source.instanceId())")
-    @Mapping(target = "availability", expression = "java(source.availability().name())")
-    @Mapping(target = "reason", expression = "java(source.missingReason())")
-    @Mapping(target = "treeTimestamp", expression = "java(source.treeTimestamp())")
-    @Mapping(target = "spans", expression = "java(source.spans().stream().map(this::span).toList())")
-    @Mapping(target = "children", expression = "java(source.children().stream().map(this::node).toList())")
-    Node node(TraceTreeNode source);
+    @Mapping(target = "detail", source = "detail", qualifiedByName = "safeDetail")
+    MessageNodeDto messageNode(TraceNode source);
 
-    Span span(TraceNode source);
+    default TraceResponse response(AssemblyResult result) {
+        return new TraceResponse(
+                result.getTraceId(),
+                result.getFocusMessageId(),
+                false,
+                result.getMissingTrees(),
+                result.getExpiredTrees(),
+                result.isTruncated(),
+                result.usable()
+                        ? result.getRoots().stream().map(this::traceNode).toList()
+                        : Lists.newArrayList());
+    }
+
+    @Mapping(target = "service", source = "serviceName")
+    @Mapping(target = "instance", source = "instanceId")
+    @Mapping(target = "availability", expression = "java(source.getAvailability().name())")
+    @Mapping(target = "reason", source = "missingReason")
+    @Mapping(target = "detail", source = "detail", qualifiedByName = "safeDetail")
+    @Mapping(target = "children", expression = "java(source.getChildren().stream().map(this::traceNode).toList())")
+    TraceNodeDto traceNode(TraceTreeNode source);
+
+    @Named("safeDetail")
+    default String safeDetail(String detail) {
+        return Objects.isNull(detail) ? "" : detail;
+    }
 }

@@ -44,7 +44,7 @@ class NeoCatRocketMqSpec extends Specification {
         return TestIngestDecoder.parseTrees(payloads)
     }
 
-    def "RocketMQ 收发钩子透传 Trace 与 SendTime，按 topic:group 记 Consumer 与 Latency 且不发 REMOTE_CALL"() {
+    def "RocketMQ 收发钩子解耦不串联 Trace，仅传 SendTime 并按 topic:group 记 Consumer 与 Latency"() {
         given:
         def sendHook = new NeoCatRocketMqSendHook()
         def consumeHook = new NeoCatRocketMqConsumeHook()
@@ -66,8 +66,6 @@ class NeoCatRocketMqSpec extends Specification {
         and: "2. 消费端钩子（模拟 300ms 延迟）"
         def inbound = new MessageExt()
         inbound.setTopic("orders")
-        inbound.putUserProperty(TraceHeaders.ROOT_ID, outbound.getUserProperty(TraceHeaders.ROOT_ID))
-        inbound.putUserProperty(TraceHeaders.PARENT_ID, outbound.getUserProperty(TraceHeaders.PARENT_ID))
         inbound.putUserProperty(TraceHeaders.SEND_TIME, Long.toString(System.currentTimeMillis() - 300L))
 
         def consumeCtx = new ConsumeMessageContext()
@@ -79,11 +77,11 @@ class NeoCatRocketMqSpec extends Specification {
 
         then:
         NeoCat.currentTraceId() == ""
+        outbound.getUserProperty(TraceHeaders.TRACEPARENT) == null
         def list = trees()
         list.size() == 2
 
         def producerTree = list[0]
-        producerTree.nodesList.every { it.kind != TestIngestDecoder.kind('REMOTE_CALL') }
         def producerNode = producerTree.getNodes(1)
         producerNode.kind == TestIngestDecoder.kind('TRANSACTION')
         producerNode.category == "RocketMQ.Producer"
@@ -92,8 +90,9 @@ class NeoCatRocketMqSpec extends Specification {
         producerNode.tagsMap["mq.producerGroup"] == "order-producer-group"
 
         def consumerTree = list[1]
-        consumerTree.rootMessageId == producerTree.rootMessageId
-        consumerTree.parentMessageId == producerTree.messageId
+        consumerTree.traceId != producerTree.traceId
+        consumerTree.callerNodeId == ""
+        consumerTree.rootMessageId == consumerTree.messageId
         consumerTree.nodesCount == 2
 
         def consumerNode = consumerTree.getNodes(0)
@@ -124,7 +123,7 @@ class NeoCatRocketMqSpec extends Specification {
         and: "消费失败"
         def msg = new MessageExt()
         msg.setTopic("orders")
-        msg.putUserProperty(TraceHeaders.ROOT_ID, "rmq-root-fail")
+        msg.putUserProperty(TraceHeaders.TRACEPARENT, "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01")
         def consumeCtx = new ConsumeMessageContext()
         consumeCtx.setConsumerGroup("retry-group")
         consumeCtx.setMsgList([msg])

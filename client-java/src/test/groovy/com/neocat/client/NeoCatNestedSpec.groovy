@@ -72,7 +72,8 @@ class NeoCatNestedSpec extends Specification {
         n[2].parentNodeId == n[1].nodeId
         n[3].parentNodeId == n[2].nodeId
         n[4].parentNodeId == n[0].nodeId
-        n[4].kind == Kind.REMOTE_CALL
+        n[4].kind == Kind.TRANSACTION
+        n[4].category == 'CALL'
         n[4].remoteCall.downstreamService == 'payment'
         n[5].parentNodeId == n[4].nodeId
         n[6].parentNodeId == n[0].nodeId
@@ -241,17 +242,23 @@ class NeoCatNestedSpec extends Specification {
     }
 
     def '上游关联在根创建时固定，而不是在根完成时取后续上下文'() {
+        given:
+        def trace1 = '4bf92f3577b34da6a3ce929d0e0e4736'
+        def caller1 = '00f067aa0ba902b7'
+        def trace2 = '99f92f3577b34da6a3ce929d0e0e4736'
+        def caller2 = 'b7ad6b7169203331'
+
         when:
-        NeoCat.attachTrace('upstream-root', 'upstream-parent')
+        NeoCat.attachTrace(trace1, caller1)
         def outer = NeoCat.newTransaction('URL', 'root')
-        NeoCat.attachTrace('changed-root', 'changed-parent')
+        NeoCat.attachTrace(trace2, caller2)
         NeoCat.newTransaction('SQL', 'child').complete()
         outer.complete()
         NeoCat.awaitFlush(2000)
 
         then:
-        sender.trees()[0].rootMessageId == 'upstream-root'
-        sender.trees()[0].parentMessageId == 'upstream-parent'
+        sender.trees()[0].traceId == trace1
+        sender.trees()[0].callerNodeId == caller1
         sender.trees()[0].nodesCount == 2
     }
 }

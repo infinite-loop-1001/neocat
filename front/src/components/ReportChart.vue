@@ -46,6 +46,13 @@ function formatTooltipTime(ms: number): string {
   return `${String(date.getFullYear()).padStart(4, "0")}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`;
 }
 
+const HEX_COLOR = /^#[0-9a-fA-F]{3,8}$/;
+
+function tooltipSwatch(color?: string): string {
+  if (!color || !HEX_COLOR.test(color)) return "";
+  return `<span style="display:inline-block;width:8px;height:8px;background:${color};margin-right:6px;vertical-align:middle"></span>`;
+}
+
 const option = computed(() => ({
   grid: { left: 56, right: 24, top: props.thresholdLines?.length || props.series.length > 1 ? 40 : 24, bottom: 44 },
   tooltip: {
@@ -62,7 +69,7 @@ const option = computed(() => ({
     },
     axisPointer: {
       type: "line",
-      lineStyle: { color: "#9198a3", type: "dashed", width: 1 },
+      lineStyle: { color: "#9198a3", type: "solid", width: 1 },
     },
     formatter: (params: { seriesName: string; dataIndex: number }[]) => {
       if (!params.length) return "";
@@ -72,10 +79,11 @@ const option = computed(() => ({
       const rows = params.map((p) => {
         const source = props.series.find((s) => s.name === p.seriesName);
         const point = source?.points[p.dataIndex];
-        const prefix = source?.tooltipLabel ? `${source.tooltipLabel}：` : "";
+        const swatch = tooltipSwatch(source?.color);
+        const label = source?.tooltipLabel ? `${source.tooltipLabel} ` : "";
         const valueText = point && point.value !== null ? String(point.value) : "缺口";
         // 统计项名与质量说明不进提示：图例已给上下文，缺口语义由断线表达。
-        return `${prefix}${valueText}`;
+        return `${swatch}${label}${valueText}`;
       });
       if (axisTime !== undefined) rows.unshift(formatTooltipTime(axisTime));
       return rows.join("<br/>");
@@ -103,7 +111,7 @@ const option = computed(() => ({
     scale: true,
     axisLine: { show: false },
     axisTick: { show: false },
-    splitLine: { lineStyle: { color: "#eceef2", type: "dashed" } },
+    splitLine: { lineStyle: { color: "#eceef2", type: "solid" } },
     axisLabel: { fontSize: 11, color: "#666e7a", fontFamily: "IBM Plex Mono, monospace" },
     ...(props.axisTimes && !props.series.some((s) => s.points.some((p) => toChartValue(p) !== null))
       ? { min: 0, max: 1, interval: 0.25, axisLine: { show: true, lineStyle: { color: "#c8cdd5" } } } : {}),
@@ -118,7 +126,7 @@ const option = computed(() => ({
     symbolSize: 4,
     showSymbol: true,
     itemStyle: { color: s.color },
-    lineStyle: { width: 2, color: s.color, type: s.lineType ?? "solid" },
+    lineStyle: { width: 2, color: s.color, type: "solid" },
     markLine: props.thresholdLines?.length
       ? {
           silent: true,

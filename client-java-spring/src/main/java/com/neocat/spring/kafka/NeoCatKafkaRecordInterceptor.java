@@ -19,7 +19,7 @@ import org.springframework.lang.Nullable;
  * Spring Kafka 消费拦截器：
  *
  * <ul>
- *   <li>先从消息 {@link Headers} 提取上游 Trace，再开根事务 {@code TRANSACTION("Kafka.Consumer", "<topic>:<group>")}；</li>
+ *   <li>每次消费开启独立的 {@code MessageTree}，根事务为 {@code TRANSACTION("Kafka.Consumer", "<topic>:<group>")}（不与生产端串联 Trace）；</li>
  *   <li>通过 {@code setDurationInMillis} 记录端到端消费延迟 {@code TRANSACTION("Kafka.Latency", "<topic>:<group>")}；</li>
  *   <li>{@code afterRecord} 在 {@code finally} 中必调 {@link NeoCat#clearTrace()}，杜绝消费线程复用污染。</li>
  * </ul>
@@ -53,10 +53,7 @@ public final class NeoCatKafkaRecordInterceptor<K, V> implements RecordIntercept
             String group = resolveGroup(consumer);
             String name = InstrumentationSupport.formatTopicGroup(topic, group);
 
-            Headers headers = record.headers();
-            if (Objects.nonNull(headers)) {
-                NeoCat.extractTrace(key -> readHeader(headers, key));
-            }
+            NeoCat.clearTrace();
             Transaction tx = NeoCat.newTransaction(CATEGORY_CONSUMER, name);
             tx.addTag("mq.topic", topic);
             if (!group.isBlank()) {

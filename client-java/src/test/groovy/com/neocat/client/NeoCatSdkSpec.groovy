@@ -114,7 +114,7 @@ class NeoCatSdkSpec extends Specification {
         hb.threadCount == 96L
     }
 
-    def "newRemoteCall 产生 REMOTE_CALL 节点"() {
+    def "newRemoteCall 产生携带下游信息的 TRANSACTION(CALL) 节点"() {
         when:
         def call = NeoCat.newRemoteCall("pay", "RPC", "POST /pay")
         call.complete()
@@ -122,7 +122,8 @@ class NeoCatSdkSpec extends Specification {
 
         then:
         def node = sender.trees()[0].getNodes(0)
-        node.kind == Kind.REMOTE_CALL
+        node.kind == Kind.TRANSACTION
+        node.category == "CALL"
         node.getRemoteCall().downstreamService == "pay"
         node.getRemoteCall().callType == "RPC"
     }
@@ -180,29 +181,41 @@ class NeoCatSdkSpec extends Specification {
         tree.rootMessageId == tree.messageId
     }
 
-    def "attachTrace 后上游 ID 被带入树"() {
+    def "attachTrace 后上游 W3C traceId 与 callerNodeId 被带入树"() {
+        given:
+        def traceId = "4bf92f3577b34da6a3ce929d0e0e4736"
+        def callerNodeId = "00f067aa0ba902b7"
+
         when:
-        NeoCat.attachTrace("root-123", "parent-456")
+        NeoCat.attachTrace(traceId, callerNodeId)
         NeoCat.logEvent("business", "e", "0")
         NeoCat.awaitFlush(2000)
 
         then:
         def tree = sender.trees()[0]
-        tree.rootMessageId == "root-123"
-        tree.parentMessageId == "parent-456"
+        tree.traceId == traceId
+        tree.callerNodeId == callerNodeId
+        tree.messageId == "${traceId}-${tree.getNodes(0).nodeId}"
+        tree.rootMessageId == ""
     }
 
     def "attachTrace 只影响后续记录，不污染此前已入队的树"() {
+        given:
+        def traceId = "4bf92f3577b34da6a3ce929d0e0e4736"
+        def callerNodeId = "b7ad6b7169203331"
+
         when:
         NeoCat.logEvent("business", "before", "0")
-        NeoCat.attachTrace("root-x", "parent-x")
+        NeoCat.attachTrace(traceId, callerNodeId)
         NeoCat.logEvent("business", "after", "0")
         NeoCat.awaitFlush(3000)
 
         then:
         def trees = sender.trees()
-        trees.find { it.getNodes(0).name == "before" }.parentMessageId == ""
-        trees.find { it.getNodes(0).name == "after" }.parentMessageId == "parent-x"
+        trees.find { it.getNodes(0).name == "before" }.callerNodeId == ""
+        def after = trees.find { it.getNodes(0).name == "after" }
+        after.traceId == traceId
+        after.callerNodeId == callerNodeId
     }
 
     // ── 失败不抛业务异常 ─────────────────────────────────────

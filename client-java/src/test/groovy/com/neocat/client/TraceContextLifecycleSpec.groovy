@@ -28,7 +28,7 @@ class TraceContextLifecycleSpec extends Specification {
         }
 
         when:
-        def tree = new LocalMessageTree('service', 'instance', 'message', '', '')
+        def tree = new LocalMessageTree('service', 'instance', '4bf92f3577b34da6a3ce929d0e0e4736', 'message', 'message', '')
         tree.setMessage(AtomicMessage.event('business', 'standalone', '0'))
         client.offer(tree.toProtocol())
         client.awaitFlush(2000)

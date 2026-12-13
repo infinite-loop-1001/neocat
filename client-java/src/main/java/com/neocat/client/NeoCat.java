@@ -19,7 +19,7 @@ public final class NeoCat {
 
     private static final Logger LOGGER = Logger.getLogger(NeoCat.class.getName());
 
-    private static final int MAX_TRACE_ID_LENGTH = 256;
+    private static final int MAX_HEADER_LENGTH = 4096;
 
     private static final Object INIT_LOCK = new Object();
 
@@ -164,20 +164,20 @@ public final class NeoCat {
     }
 
     /**
-     * 为当前线程的后续记录设置 Trace 关联。
+     * 为当前线程的后续记录设置 W3C Trace 关联（32 位小写 hex {@code traceId} 与 16 位小写 hex {@code callerNodeId}）。
      */
-    public static void attachTrace(String rootMessageId, String parentMessageId) {
+    public static void attachTrace(String traceId, String callerNodeId) {
         TraceContext value = currentContext();
         if (Objects.nonNull(value)) {
-            value.attachTrace(rootMessageId, parentMessageId);
+            value.attachTrace(traceId, callerNodeId);
         }
     }
 
     /**
-     * 将当前活动树的 Trace 标识写入出站载体（{@code X-NC-Root-Id} 与 {@code X-NC-Parent-Id}）。
+     * 将当前活动事务节点以 W3C Trace Context（{@code traceparent} / {@code tracestate}）写入出站载体。
      *
-     * <p>时序约束：出站调用前须先创建 {@link RemoteCallHandle} 或 {@link Transaction}，
-     * 再调用本方法注入，使下游以当前树 {@code messageId} 作为 {@code parentMessageId}。
+     * <p>时序约束：出站调用前须先创建当前调用对应的 {@link Transaction}（或 {@link RemoteCallHandle}），
+     * 再调用本方法注入，使下游的 {@code callerNodeId} 精准指向本次出站调用节点。
      * 当前线程无活动树或 {@code setter} 为空时安全忽略。
      */
     public static void injectTrace(BiConsumer<String, String> setter) {
@@ -189,43 +189,55 @@ public final class NeoCat {
             if (Objects.isNull(context)) {
                 return;
             }
-            String[] ids = context.traceIdsForInjection();
-            if (Objects.isNull(ids)) {
+            W3cTraceContext w3c = context.w3cContextForInjection();
+            if (Objects.isNull(w3c)) {
                 return;
             }
-            setter.accept(TraceHeaders.ROOT_ID, ids[0]);
-            setter.accept(TraceHeaders.PARENT_ID, ids[1]);
+            String traceparent = W3cTraceCodec.formatTraceparent(
+                    w3c.getTraceId(), w3c.getCallerNodeId(), w3c.getTraceFlags());
+            if (traceparent.isEmpty()) {
+                return;
+            }
+            setter.accept(TraceHeaders.TRACEPARENT, traceparent);
+            if (!w3c.getTraceState().isEmpty()) {
+                setter.accept(TraceHeaders.TRACESTATE, w3c.getTraceState());
+            }
         } catch (Throwable ignored) {
             // 传播注入失败不影响业务调用。
         }
     }
 
     /**
-     * 从入站载体提取上游 Trace 标识并绑定到当前线程（支持标准大小写及全小写头名回退）。
+     * 从入站载体提取 W3C Trace Context（{@code traceparent} 与可选 {@code tracestate}）并绑定到当前线程。
      *
-     * <p>时序约束：须在创建根 {@link Transaction} 之前调用。载体无有效 Trace 头时不做改动。
+     * <p>时序约束：须在创建根 {@link Transaction} 之前调用。
+     * {@code traceparent} 缺失或非法时整体忽略（同时不保留旧的 {@code tracestate}），开启全新链路。
      */
     public static void extractTrace(Function<String, String> getter) {
         if (Objects.isNull(getter)) {
             return;
         }
         try {
-            String root = readHeader(getter, TraceHeaders.ROOT_ID);
-            String parent = readHeader(getter, TraceHeaders.PARENT_ID);
-            if (root.isBlank() && parent.isBlank()) {
+            String traceparent = readHeader(getter, TraceHeaders.TRACEPARENT);
+            if (traceparent.isEmpty()) {
                 return;
             }
-            if (root.isBlank()) {
-                root = parent;
+            String tracestate = readHeader(getter, TraceHeaders.TRACESTATE);
+            W3cTraceContext parsed = W3cTraceCodec.parse(traceparent, tracestate);
+            if (Objects.isNull(parsed)) {
+                return;
             }
-            attachTrace(root, parent);
+            TraceContext context = currentContext();
+            if (Objects.nonNull(context)) {
+                context.attachW3cContext(parsed);
+            }
         } catch (Throwable ignored) {
             // 传播提取失败不影响业务调用。
         }
     }
 
     /**
-     * 返回当前线程关联的 {@code rootMessageId}（用于业务日志 MDC 关联）；无活动树或未绑定时返回空串。
+     * 返回当前线程关联的 W3C 32 位十六进制 {@code traceId}（用于业务日志 MDC 关联）；无活动树或未绑定时返回空串。
      *
      * <p>本方法只读线程上下文，不触发 SDK 懒初始化。
      */
@@ -235,7 +247,7 @@ public final class NeoCat {
             if (Objects.isNull(context)) {
                 return "";
             }
-            return context.currentRootMessageId();
+            return context.currentTraceId();
         } catch (Throwable ignored) {
             return "";
         }
@@ -378,7 +390,7 @@ public final class NeoCat {
             return "";
         }
         String trimmed = value.trim();
-        return trimmed.length() > MAX_TRACE_ID_LENGTH ? "" : trimmed;
+        return trimmed.length() > MAX_HEADER_LENGTH ? "" : trimmed;
     }
 
     private static String requireText(String value, String name) {

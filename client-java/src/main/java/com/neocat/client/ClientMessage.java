@@ -4,7 +4,6 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Objects;
-import java.util.UUID;
 
 import com.neocat.protocol.ingest.v1.Kind;
 
@@ -32,7 +31,7 @@ abstract class ClientMessage {
     private Map<String, String> tags;
 
     ClientMessage(Kind kind, String category, String name) {
-        this.nodeId = UUID.randomUUID().toString();
+        this.nodeId = TraceIds.newNodeId();
         this.kind = kind;
         this.category = category;
         this.name = name;

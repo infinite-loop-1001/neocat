@@ -6,318 +6,233 @@ import java.time.Duration
 import java.time.Instant
 
 /**
- * G7 任务43（红）：Trace 组装。
- * 对应 PRD 02 §10（Trace 组装与缺失规则）、§11（验收 6、7）、
- * PRD 04 §9（Trace 缺失节点与依赖统计缺失分开表达）。
+ * W3C Tree Merge 组装与单服务 MessageTree 查询规格（技术方案 14 §4）。
  */
 class TraceAssembleSpec extends Specification {
 
     static final Instant NOW = Instant.parse("2026-09-24T04:00:00Z")
+
     static final Duration RETENTION = Duration.ofDays(7)
 
-    // ── 正常组装 ─────────────────────────────────────────────
+    static final String TRACE_ID = TraceFixtures.DEFAULT_TRACE_ID
 
-    def "单棵树可直接组装为只有一个节点的调用树"() {
+    // ── Tree Merge：按 callerNodeId 移接子树 ─────────────────
+
+    def "按 traceId 组装三层调用链，下游 MessageTree 精准移接到对应上游 CALL 事务节点下"() {
         given:
-        def tree = TraceFixtures.tree("m1", "m1", null, "gateway", NOW.minusSeconds(10))
-        def rawStore = Stub(RawTreeStore) {
-            findByMessageId("m1") >> tree
-            findByRootMessageId("m1") >> [tree]
+        long t0 = NOW.minusSeconds(10).toEpochMilli()
+        def gw = TraceFixtures.treeWithRemoteCall(TRACE_ID, "${TRACE_ID}-a1", "", "gateway", "a1", "a2", "order", t0, 80L)
+        def order = TraceFixtures.treeWithRemoteCall(TRACE_ID, "${TRACE_ID}-b1", "a2", "order", "b1", "b2", "pay", t0 + 5, 50L)
+        def pay = TraceFixtures.tree(TRACE_ID, "${TRACE_ID}-c1", "b2", "pay", "c1", Instant.ofEpochMilli(t0 + 10))
+        def store = Stub(RawTreeStore) {
+            findByTraceId(TRACE_ID) >> [pay, gw, order]
         }
 
         when:
-        def result = new TraceAssembler(rawStore).assemble("m1", NOW, RETENTION)
+        def result = new TraceAssembler(store).assemble(TRACE_ID, NOW, RETENTION)
 
         then:
         result.usable()
-        result.getRoot().messageId() == "m1"
-        result.getRoot().serviceName() == "gateway"
-        result.getRoot().present()
-        !result.isExpired()
-        !result.isMissing()
+        result.traceId == TRACE_ID
+        result.focusMessageId == null
+        result.missingTrees == 0
+        result.expiredTrees == 0
+        !result.truncated
+        result.roots.size() == 1
+
+        def gwRoot = result.roots[0]
+        gwRoot.serviceName == "gateway"
+        gwRoot.nodeId == "a1"
+        gwRoot.treeRoot
+
+        def gwCall = gwRoot.children[0]
+        gwCall.nodeId == "a2"
+        !gwCall.treeRoot
+
+        def orderRoot = gwCall.children[0]
+        orderRoot.serviceName == "order"
+        orderRoot.nodeId == "b1"
+        orderRoot.treeRoot
+
+        def payRoot = orderRoot.children[0].children[0]
+        payRoot.serviceName == "pay"
+        payRoot.nodeId == "c1"
+        payRoot.treeRoot
     }
 
-    def "多棵本地树按 parentMessageId 连接为跨服务调用树"() {
+    def "从下游 messageId 反查整条 Trace 时自动定位 traceId 并回传 focusMessageId"() {
         given:
-        def trees = [TraceFixtures.tree("m1", "m1", null, "gateway", NOW.minusSeconds(10)),
-                     TraceFixtures.tree("m2", "m1", "m1", "order", NOW.minusSeconds(9)),
-                     TraceFixtures.tree("m3", "m1", "m1", "pay", NOW.minusSeconds(8))]
+        long t0 = NOW.minusSeconds(10).toEpochMilli()
+        def gw = TraceFixtures.treeWithRemoteCall(TRACE_ID, "${TRACE_ID}-a1", "", "gateway", "a1", "a2", "order", t0, 80L)
+        def order = TraceFixtures.tree(TRACE_ID, "${TRACE_ID}-b1", "a2", "order", "b1", Instant.ofEpochMilli(t0 + 5))
         def store = Stub(RawTreeStore) {
-            findByMessageId("m1") >> trees[0]
-            findByRootMessageId("m1") >> trees
+            findByTraceId("${TRACE_ID}-b1") >> []
+            findByMessageId("${TRACE_ID}-b1") >> order
+            findByTraceId(TRACE_ID) >> [gw, order]
         }
 
         when:
-        def result = new TraceAssembler(store).assemble("m1", NOW, RETENTION)
-
-        then:
-        result.getRoot().messageId() == "m1"
-        result.getRoot().children()*.messageId() as Set == ["m2", "m3"] as Set
-    }
-
-    def "从任意一棵树进入都能定位到同一条 Trace"() {
-        given:
-        def trees = [TraceFixtures.tree("m1", "m1", null, "gateway", NOW.minusSeconds(10)),
-                     TraceFixtures.tree("m2", "m1", "m1", "order", NOW.minusSeconds(9)),
-                     TraceFixtures.tree("m3", "m1", "m2", "pay", NOW.minusSeconds(8))]
-        def store = Stub(RawTreeStore) {
-            findByMessageId("m2") >> trees[1]
-            findByRootMessageId("m1") >> trees
-        }
-
-        when: "从中间的 order 树进入"
-        def result = new TraceAssembler(store).assemble("m2", NOW, RETENTION)
-
-        then: "仍以 root 为根返回完整树"
-        result.getRoot().messageId() == "m1"
-        result.getRoot().children().find { it.messageId() == "m2" }
-                .children()*.messageId() == ["m3"]
-    }
-
-    def "深层调用链正确嵌套"() {
-        given:
-        def trees = [TraceFixtures.tree("m1", "m1", null, "gateway", NOW.minusSeconds(10)),
-                     TraceFixtures.tree("m2", "m1", "m1", "order", NOW.minusSeconds(9)),
-                     TraceFixtures.tree("m3", "m1", "m2", "pay", NOW.minusSeconds(8)),
-                     TraceFixtures.tree("m4", "m1", "m3", "bank", NOW.minusSeconds(7))]
-        def store = Stub(RawTreeStore) {
-            findByMessageId("m1") >> trees[0]
-            findByRootMessageId("m1") >> trees
-        }
-
-        when:
-        def result = new TraceAssembler(store).assemble("m1", NOW, RETENTION)
-
-        then:
-        def gateway = result.getRoot()
-        def order = gateway.children()[0]
-        def pay = order.children()[0]
-        def bank = pay.children()[0]
-        gateway.serviceName() == "gateway"
-        order.serviceName() == "order"
-        pay.serviceName() == "pay"
-        bank.serviceName() == "bank"
-    }
-
-    def "树内节点被展开为 spans"() {
-        given:
-        def tree = TraceFixtures.treeWithSpans("m1", "m1", null, "order", NOW.minusSeconds(5), 3)
-        def store = Stub(RawTreeStore) {
-            findByMessageId("m1") >> tree
-            findByRootMessageId("m1") >> [tree]
-        }
-
-        when:
-        def result = new TraceAssembler(store).assemble("m1", NOW, RETENTION)
-
-        then:
-        result.getRoot().spans().size() == 3
-    }
-
-    def '本地嵌套关系穿过 TraceAssembler，远程下游用显式字段而非操作名定位缺失节点'() {
-        given:
-        def at = NOW.minusSeconds(5).toEpochMilli()
-        def nodes = [new TraceNode('root', 'TRANSACTION', 'URL', '/orders', '0', at, 100, null, [:]),
-                     new TraceNode('call', 'REMOTE_CALL', 'RPC', 'POST /pay', '0', at + 1, 30, null, [:], 'root', 'payment'),
-                     new TraceNode('event', 'EVENT', 'business', 'sent', '0', at + 2, 0, null, [:], 'call', null)]
-        def tree = new TraceTree('m', 'm', null, 'order', 'i', at, 'fp', nodes)
-        def store = Stub(RawTreeStore) {
-            findByMessageId('m') >> tree
-            findByRootMessageId('m') >> [tree]
-            relationsByRoot('m') >> []
-        }
-
-        when:
-        def result = new TraceAssembler(store).assemble('m', NOW, RETENTION)
-
-        then:
-        result.root.spans()*.parentNodeId == [null, 'root', 'call']
-        result.root.children()*.serviceName() == ['payment']
-        result.root.countMissing() == 1
-    }
-
-    // ── 缺失节点（从未收到） ─────────────────────────────────
-
-    def "已知父子关系但子树未收到时显示缺失节点"() {
-        given: "order 是 pay 的父，但 pay 的树从未上报"
-        def tree = TraceFixtures.treeWithRemoteCallTo("m1", "m1", null, "order", "pay", NOW.minusSeconds(5))
-        def store = Stub(RawTreeStore) {
-            findByMessageId("m1") >> tree
-            findByRootMessageId("m1") >> [tree]
-            relationsByRoot("m1") >> []
-        }
-
-        when:
-        def result = new TraceAssembler(store).assemble("m1", NOW, RETENTION)
+        def result = new TraceAssembler(store).assemble("${TRACE_ID}-b1", NOW, RETENTION)
 
         then:
         result.usable()
-        def missing = result.getRoot().children().find { it.serviceName() == "pay" }
-        missing != null
-        missing.availability() == NodeAvailability.MISSING
-        missing.missingReason() != null
-        result.getRoot().countMissing() == 1
+        result.traceId == TRACE_ID
+        result.focusMessageId == "${TRACE_ID}-b1"
+        result.roots[0].serviceName == "gateway"
+        result.roots[0].children[0].children[0].serviceName == "order"
     }
 
-    def "部分树可用时其余树照常展示"() {
+    def "同一服务内先后两次调用同一下游服务：第一次收到、第二次丢树时精准标出第二次缺失"() {
         given:
-        def trees = [TraceFixtures.treeWithRemoteCallTo("m1", "m1", null, "order", "pay", NOW.minusSeconds(5)),
-                     TraceFixtures.tree("m2", "m1", "m1", "stock", NOW.minusSeconds(4))]
+        long t0 = NOW.minusSeconds(5).toEpochMilli()
+        def order = TraceFixtures.treeWithNodes(TRACE_ID, "${TRACE_ID}-o1", "", "order", Instant.ofEpochMilli(t0), [
+                TraceFixtures.tx("o1", null, "URL", "POST /orders", "0", 120L, t0, null),
+                TraceFixtures.tx("o2", "o1", "CALL", "POST /stock/check", "0", 20L, t0 + 10, "stock"),
+                TraceFixtures.tx("o3", "o1", "CALL", "POST /stock/deduct", "ERROR", 50L, t0 + 40, "stock"),
+        ])
+        def stockCheck = TraceFixtures.tree(TRACE_ID, "${TRACE_ID}-s1", "o2", "stock", "s1", Instant.ofEpochMilli(t0 + 12))
+        def store = Mock(RawTreeStore)
+
+        when:
+        def result = new TraceAssembler(store).assemble(TRACE_ID, NOW, RETENTION)
+
+        then: "关系索引仅一次性查询，不产生循环 N+1"
+        1 * store.findByTraceId(TRACE_ID) >> [order, stockCheck]
+        1 * store.relationsByTraceId(TRACE_ID) >> []
+        result.missingTrees == 1
+        result.expiredTrees == 0
+
+        def checkCall = result.roots[0].children.find { it.nodeId == "o2" }
+        checkCall.children.size() == 1
+        checkCall.children[0].availability == NodeAvailability.PRESENT
+        checkCall.children[0].serviceName == "stock"
+
+        def deductCall = result.roots[0].children.find { it.nodeId == "o3" }
+        deductCall.children.size() == 1
+        deductCall.children[0].availability == NodeAvailability.MISSING
+        deductCall.children[0].serviceName == "stock"
+        deductCall.children[0].nodeId == "missing:stock:o3"
+        deductCall.children[0].treeRoot
+    }
+
+    def "下游树曾收到但已过期时在对应 CALL 节点下挂接 EXPIRED 占位子树（与 MISSING 区分）"() {
+        given:
+        long t0 = NOW.minusSeconds(5).toEpochMilli()
+        def order = TraceFixtures.treeWithRemoteCall(TRACE_ID, "${TRACE_ID}-o1", "", "order", "o1", "o2", "pay", t0, 40L)
+        def expiredRel = new TraceRelation(TRACE_ID, "${TRACE_ID}-p1", "", "", "o2", "pay", "10.0.1.2",
+                NOW.minus(Duration.ofDays(10)).toEpochMilli())
         def store = Stub(RawTreeStore) {
-            findByMessageId("m1") >> trees[0]
-            findByRootMessageId("m1") >> trees
-            relationsByRoot("m1") >> []
+            findByTraceId(TRACE_ID) >> [order]
+            relationsByTraceId(TRACE_ID) >> [expiredRel]
         }
 
         when:
-        def result = new TraceAssembler(store).assemble("m1", NOW, RETENTION)
-
-        then: "stock 正常展示，pay 标为缺失"
-        result.getRoot().children().find { it.serviceName() == "stock" }.present()
-        result.getRoot().children().find { it.serviceName() == "pay" }
-                .availability() == NodeAvailability.MISSING
-    }
-
-    def "同一 Trace 下允许来自不同服务与实例的多棵树"() {
-        given:
-        def trees = [TraceFixtures.tree("m1", "m1", null, "order", NOW.minusSeconds(5), "10.0.0.8"),
-                     TraceFixtures.tree("m2", "m1", "m1", "order", NOW.minusSeconds(4), "10.0.0.9")]
-        def store = Stub(RawTreeStore) {
-            findByMessageId("m1") >> trees[0]
-            findByRootMessageId("m1") >> trees
-        }
-
-        when:
-        def result = new TraceAssembler(store).assemble("m1", NOW, RETENTION)
-
-        then: "同服务不同实例是两个独立树节点，未被去重"
-        result.getRoot().children()*.instanceId() as Set == ["10.0.0.9"] as Set
-        result.getRoot().children().size() == 1
-    }
-
-    // ── 过期（曾收到但超期） ─────────────────────────────────
-
-    def "种子树超过留存期时返回过期状态"() {
-        given:
-        def tree = TraceFixtures.tree("m1", "m1", null, "order", NOW.minus(Duration.ofDays(8)))
-        def rawStore = Stub(RawTreeStore) {
-            findByMessageId("m1") >> tree
-        }
-
-        when:
-        def result = new TraceAssembler(rawStore).assemble("m1", NOW, RETENTION)
+        def result = new TraceAssembler(store).assemble(TRACE_ID, NOW, RETENTION)
 
         then:
-        result.isExpired()
-        !result.usable()
-        !result.isMissing()
+        result.missingTrees == 0
+        result.expiredTrees == 1
+        def placeholder = result.roots[0].children[0].children[0]
+        placeholder.availability == NodeAvailability.EXPIRED
+        placeholder.serviceName == "pay"
+        placeholder.messageId == "${TRACE_ID}-p1"
+        placeholder.missingReason.contains("留存期")
     }
 
-    def "从未收到的树返回缺失而非过期"() {
+    def "外部非 NeoCat 网关扇出多个 NeoCat 服务时，返回多根森林而不丢失任何子树"() {
         given:
-        def rawStore = Mock(RawTreeStore)
-
-        when:
-        def result = new TraceAssembler(rawStore).assemble("never-seen", NOW, RETENTION)
-
-        then:
-        1 * rawStore.findByMessageId("never-seen") >> null
-        1 * rawStore.everExisted("never-seen") >> false
-        0 * rawStore._
-        result.isMissing()
-        !result.isExpired()
-        !result.usable()
-    }
-
-    def "过期节点与缺失节点在组装结果中分开表达"() {
-        given: "order 有远程调用指向 pay；pay 曾经收到但已过期仍有关系记录"
-        def tree = TraceFixtures.treeWithRemoteCallTo("m1", "m1", null, "order", "pay", NOW.minusSeconds(5))
-        def expired = new TraceRelation("m-pay-expired", "m1", "m1", "pay", "pay-ip",
-                NOW.minus(Duration.ofDays(8)).toEpochMilli())
+        long t0 = NOW.minusSeconds(5).toEpochMilli()
+        def order = TraceFixtures.tree(TRACE_ID, "${TRACE_ID}-o1", "external00000001", "order", "o1", Instant.ofEpochMilli(t0))
+        def user = TraceFixtures.tree(TRACE_ID, "${TRACE_ID}-u1", "external00000001", "user", "u1", Instant.ofEpochMilli(t0 + 1))
         def store = Stub(RawTreeStore) {
-            findByMessageId("m1") >> tree
-            findByRootMessageId("m1") >> [tree]
-            relationsByRoot("m1") >> [expired]
+            findByTraceId(TRACE_ID) >> [order, user]
         }
 
         when:
-        def result = new TraceAssembler(store).assemble("m1", NOW, RETENTION)
+        def result = new TraceAssembler(store).assemble(TRACE_ID, NOW, RETENTION)
 
         then:
-        def pay = result.getRoot().children().find { it.serviceName() == "pay" }
-        pay.availability() == NodeAvailability.EXPIRED
-        pay.missingReason() != null
-        result.getRoot().countExpired() == 1
-        result.getRoot().countMissing() == 0
+        result.usable()
+        result.roots.size() == 2
+        result.roots*.serviceName == ["order", "user"]
+        result.roots.every { it.treeRoot }
     }
 
-    def "留存期可配置：7 天边界内侧可用，外侧过期"() {
+    def "整条 Trace 超期与从未收到严格区分"() {
         given:
-        def inside = TraceFixtures.tree("m-in", "m-in", null, "order", NOW.minus(Duration.ofDays(6).plusHours(23)))
-        def outside = TraceFixtures.tree("m-out", "m-out", null, "order", NOW.minus(Duration.ofDays(7).plusMinutes(1)))
         def store = Stub(RawTreeStore) {
-            findByMessageId("m-in") >> inside
-            findByMessageId("m-out") >> outside
-            findByRootMessageId("m-in") >> [inside]
+            findByTraceId("expired-trace") >> []
+            findByMessageId("expired-trace") >> null
+            everExistedByTraceId("expired-trace") >> true
+            findByTraceId("ghost-trace") >> []
+            findByMessageId("ghost-trace") >> null
+            everExistedByTraceId("ghost-trace") >> false
+            everExisted("ghost-trace") >> false
         }
         def assembler = new TraceAssembler(store)
 
-        expect:
-        assembler.assemble("m-in", NOW, RETENTION).usable()
-        assembler.assemble("m-out", NOW, RETENTION).isExpired()
+        when:
+        def expired = assembler.assemble("expired-trace", NOW, RETENTION)
+        def missing = assembler.assemble("ghost-trace", NOW, RETENTION)
+
+        then:
+        expired.expired && !expired.missing && !expired.usable()
+        missing.missing && !missing.expired && !missing.usable()
     }
 
-    def "Trace 组装失败不影响其他调用：组装不应抛出异常"() {
-        given: "一棵 parent 指向不存在节点的树"
-        def tree = TraceFixtures.tree("orphan", "orphan", "ghost-parent", "order", NOW.minusSeconds(5))
+    def "超大 Trace 触发树数保护上限并标记 truncated"() {
+        given:
+        def trees = (0..<(TraceAssembler.MAX_TREES + 5)).collect { idx ->
+            def nodeId = String.format("%016x", idx + 1)
+            TraceFixtures.tree(TRACE_ID, "${TRACE_ID}-${nodeId}", "", "svc", nodeId, NOW.minusSeconds(5))
+        }
         def store = Stub(RawTreeStore) {
-            findByMessageId("orphan") >> tree
-            findByRootMessageId("orphan") >> [tree]
+            findByTraceId(TRACE_ID) >> trees
         }
 
         when:
-        def result = new TraceAssembler(store).assemble("orphan", NOW, RETENTION)
+        def result = new TraceAssembler(store).assemble(TRACE_ID, NOW, RETENTION)
 
         then:
-        noExceptionThrown()
         result.usable()
-        result.getRoot().messageId() == "orphan"
+        result.truncated
+        result.roots.size() == TraceAssembler.MAX_TREES
     }
 
-    def "同一 root 下不能仅以 rootMessageId 去重整条 Trace"() {
-        given: "两棵不同树的 rootMessageId 相同，但 messageId 不同"
-        def trees = [TraceFixtures.tree("m1", "shared-root", null, "gateway", NOW.minusSeconds(5)),
-                     TraceFixtures.tree("m2", "shared-root", null, "order", NOW.minusSeconds(4))]
-        def store = Stub(RawTreeStore) {
-            findByMessageId("m1") >> trees[0]
-            findByRootMessageId("shared-root") >> trees
-        }
+    // ── 单服务 MessageTreeQueryService ────────────────────────
+
+    def "单服务抽检查询只读当前服务的 MessageTree，不触发按 traceId 跨服务组装"() {
+        given:
+        def order = TraceFixtures.tree(TRACE_ID, "${TRACE_ID}-o1", "a2", "order", "o1", NOW.minusSeconds(10))
+        def store = Mock(RawTreeStore)
+        def service = new MessageTreeQueryService(store)
 
         when:
-        def result = new TraceAssembler(store).assemble("m1", NOW, RETENTION)
-
-        then: "以给定 messageId 为根，不把无关树合并成一条假 Trace"
-        result.getRoot().messageId() == "m1"
-        result.getRoot().children().isEmpty()
-    }
-
-    def "跨服务耗时由子根开始时间与父远程调用开始时间之差计算"() {
-        given: "网关在 t0 发起调用 pay，pay 的树在 t0+30ms 开始"
-        def t0 = NOW.minusSeconds(5).toEpochMilli()
-        def trees = [TraceFixtures.treeWithRemoteCall("m1", "m1", null, "gateway", "pay",
-                t0, 100L, t0 + 10),
-                     TraceFixtures.treeAt("m2", "m1", "m1", "pay", Instant.ofEpochMilli(t0 + 30))]
-        def store = Stub(RawTreeStore) {
-            findByMessageId("m1") >> trees[0]
-            findByRootMessageId("m1") >> trees
-        }
-
-        when:
-        def result = new TraceAssembler(store).assemble("m1", NOW, RETENTION)
+        def result = service.find("${TRACE_ID}-o1", NOW, RETENTION)
 
         then:
-        def pay = result.getRoot().children().find { it.serviceName() == "pay" }
-        pay.present()
-        result.getRoot().spans().any { it.getCategory() == "CALL" }
+        1 * store.findByMessageId("${TRACE_ID}-o1") >> order
+        0 * store.findByTraceId(_)
+        result.usable()
+        result.tree.serviceName == "order"
+        result.tree.traceId == TRACE_ID
+    }
+
+    def "单服务 MessageTree 超期返回 expired、不存在返回 missing"() {
+        given:
+        def oldTree = TraceFixtures.tree(TRACE_ID, "old-m", "", "order", "o1", NOW.minus(Duration.ofDays(8)))
+        def store = Stub(RawTreeStore) {
+            findByMessageId("old-m") >> oldTree
+            findByMessageId("evicted-m") >> null
+            everExisted("evicted-m") >> true
+            findByMessageId("none-m") >> null
+            everExisted("none-m") >> false
+        }
+        def service = new MessageTreeQueryService(store)
+
+        expect:
+        service.find("old-m", NOW, RETENTION).expired
+        service.find("evicted-m", NOW, RETENTION).expired
+        service.find("none-m", NOW, RETENTION).missing
     }
 }

@@ -19,14 +19,12 @@ import com.neocat.protocol.ingest.v1.Kind
 import com.neocat.protocol.ingest.v1.Node
 import com.neocat.protocol.ingest.v1.RemoteCall
 import com.neocat.trace.api.http.convert.TraceConvert
-import com.neocat.trace.domain.tree.NodeAvailability
+import com.neocat.trace.domain.tree.MessageTreeQueryService
 import com.neocat.trace.domain.tree.RawTreeStore
 import com.neocat.trace.domain.tree.TraceAssembler
 import com.neocat.trace.domain.tree.TraceTree
-import com.neocat.trace.domain.tree.TraceTreeNode
-import com.neocat.trace.domain.tree.result.AssemblyResult
-import com.neocat.trace.infra.clickhouse.JsonTreePayloadCodec
 import com.neocat.trace.infra.clickhouse.ClickHouseRawTreeStore
+import com.neocat.trace.infra.clickhouse.JsonTreePayloadCodec
 import com.neocat.trace.infra.clickhouse.RawTreeQuery
 import com.neocat.trace.infra.clickhouse.row.TraceTreeRow
 import org.mapstruct.factory.Mappers
@@ -36,7 +34,10 @@ import java.time.Duration
 import java.time.Instant
 
 class NestedTracePipelineSpec extends Specification {
+
     static final long T = Instant.parse('2026-10-28T01:01:00Z').toEpochMilli()
+
+    static final String TRACE_ID = '4bf92f3577b34da6a3ce929d0e0e4736'
 
     static RawNode node(String id, NodeKind kind, String category, String parent, long duration = 0, String status = '0') {
         new RawNode(id, kind, category, id, status, T, duration, parent, null, null, null, null, [:])
@@ -44,11 +45,12 @@ class NestedTracePipelineSpec extends Specification {
 
     def '多层事务 Event 独立计数一次，父耗时不扣子耗时，原始归档完整保留本地关系'() {
         given:
-        def tree = new MessageTree('s', 'i', 'm', 'm', null, T, [
-                node('root', NodeKind.TRANSACTION, 'URL', null, 100),
-                node('sql', NodeKind.TRANSACTION, 'SQL', 'root', 30, 'ERROR'),
-                node('sql-inner', NodeKind.TRANSACTION, 'SQL', 'sql', 10),
-                node('event', NodeKind.EVENT, 'business', 'sql-inner')])
+        def tree = new MessageTree('s', 'i', TRACE_ID, "${TRACE_ID}-0000000000000001",
+                "${TRACE_ID}-0000000000000001", '', '', T, [
+                node('0000000000000001', NodeKind.TRANSACTION, 'URL', null, 100),
+                node('0000000000000002', NodeKind.TRANSACTION, 'SQL', '0000000000000001', 30, 'ERROR'),
+                node('0000000000000003', NodeKind.TRANSACTION, 'SQL', '0000000000000002', 10),
+                node('0000000000000004', NodeKind.EVENT, 'business', '0000000000000003')])
         def reports = new InMemoryHourlyReportStore()
         def rawStore = Mock(RawTreeStore)
         def archive = new TraceArchiveAnalyzer(rawStore, Mappers.getMapper(TraceArchiveMapper), new FingerprintCalculator())
@@ -62,24 +64,24 @@ class NestedTracePipelineSpec extends Specification {
         then:
         1 * rawStore.save(_) >> { TraceTree value -> saved = value }
         !result.anyFailed()
-        reports.bucket(SeriesKey.of('s', SeriesKind.TRANSACTION, 'URL', 'root'), Instant.ofEpochMilli(T)).count() == 1
-        reports.bucket(SeriesKey.of('s', SeriesKind.TRANSACTION, 'URL', 'root'), Instant.ofEpochMilli(T)).durationSum() == 100
-        reports.bucket(SeriesKey.of('s', SeriesKind.TRANSACTION, 'SQL', 'sql-inner'), Instant.ofEpochMilli(T)).count() == 1
-        reports.bucket(SeriesKey.of('s', SeriesKind.EVENT, 'business', 'event'), Instant.ofEpochMilli(T)).count() == 1
-        saved.nodes*.parentNodeId == [null, 'root', 'sql', 'sql-inner']
+        reports.bucket(SeriesKey.of('s', SeriesKind.TRANSACTION, 'URL', '0000000000000001'), Instant.ofEpochMilli(T)).count() == 1
+        reports.bucket(SeriesKey.of('s', SeriesKind.TRANSACTION, 'URL', '0000000000000001'), Instant.ofEpochMilli(T)).durationSum() == 100
+        reports.bucket(SeriesKey.of('s', SeriesKind.TRANSACTION, 'SQL', '0000000000000003'), Instant.ofEpochMilli(T)).count() == 1
+        reports.bucket(SeriesKey.of('s', SeriesKind.EVENT, 'business', '0000000000000004'), Instant.ofEpochMilli(T)).count() == 1
+        saved.nodes*.parentNodeId == [null, '0000000000000001', '0000000000000002', '0000000000000003']
+        saved.traceId == TRACE_ID
         saved.fingerprint == new FingerprintCalculator().fingerprint(tree)
 
         when:
         def codec = new JsonTreePayloadCodec()
         def restored = codec.decode(codec.encode(saved.nodes))
-        def root = new TraceTreeNode('m', 's', 'i', T, NodeAvailability.PRESENT, null)
-        restored.each { root.addSpan(it) }
-        def response = Mappers.getMapper(TraceConvert).response('m', new AssemblyResult(root, false, false))
-        def json = new ObjectMapper().readTree(new ObjectMapper().writeValueAsString(response))
+        def singleDto = Mappers.getMapper(TraceConvert).messageTreeResponse(saved)
+        def json = new ObjectMapper().readTree(new ObjectMapper().writeValueAsString(singleDto))
 
         then:
-        restored*.parentNodeId == [null, 'root', 'sql', 'sql-inner']
-        json.children[0].spans[3].parentNodeId.asText() == 'sql-inner'
+        restored*.parentNodeId == [null, '0000000000000001', '0000000000000002', '0000000000000003']
+        json.traceId.asText() == TRACE_ID
+        json.nodes[3].parentNodeId.asText() == '0000000000000003'
     }
 
     def '归档失败只影响 trace 域，不回滚已完成的报表统计'() {
@@ -103,29 +105,36 @@ class NestedTracePipelineSpec extends Specification {
         new JsonTreePayloadCodec().decode('[{"nodeId":"old","kind":"TRANSACTION"}]')[0].parentNodeId == null
     }
 
-    def '兼容无 rootMessageId 的单树上报，归档关系以自身 ID 为根，内容指纹不改写'() {
+    def '外部网关入口无 rootMessageId 时，归档保留独立 traceId 且内容指纹不改写'() {
         given:
-        def tree = new MessageTree('s', 'i', 'legacy', null, null, T, [node('root', NodeKind.TRANSACTION, 'URL', null, 1)])
+        def tree = new MessageTree('s', 'i', TRACE_ID, "${TRACE_ID}-0000000000000001",
+                '', '', 'ffffffff00000001', T, [node('0000000000000001', NodeKind.TRANSACTION, 'URL', null, 1)])
         def fingerprints = new FingerprintCalculator()
 
         when:
         def saved = Mappers.getMapper(TraceArchiveMapper).tree(tree, fingerprints.fingerprint(tree))
 
         then:
-        saved.rootMessageId == 'legacy'
+        saved.traceId == TRACE_ID
+        saved.rootMessageId == ''
+        saved.callerNodeId == 'ffffffff00000001'
         saved.fingerprint == fingerprints.fingerprint(tree)
-        tree.rootMessageId == null
     }
 
-    def '真实 Protobuf 编解码到归档行再读回并输出 Trace HTTP DTO，本地父子关系全程不丢失'() {
+    def '真实 Protobuf 编解码到归档行再读回，双入口 DTO 与 Tree Merge 全程无损'() {
         given:
+        def orderMsgId = "${TRACE_ID}-0000000000000001"
         def wireTree = com.neocat.protocol.ingest.v1.MessageTree.newBuilder()
-                .setMessageId('wire').setRootMessageId('wire').setServiceName('order').setInstanceId('i')
+                .setTraceId(TRACE_ID)
+                .setMessageId(orderMsgId)
+                .setRootMessageId(orderMsgId)
+                .setServiceName('order')
+                .setInstanceId('i')
                 .setTreeTimestamp(T)
-                .addNodes(wireNode('root', Kind.TRANSACTION, 'URL', '', 100))
-                .addNodes(wireNode('sql', Kind.TRANSACTION, 'SQL', 'root', 20))
-                .addNodes(wireNode('event', Kind.EVENT, 'business', 'sql', 0))
-                .addNodes(wireNode('remote', Kind.REMOTE_CALL, 'RPC', 'root', 30)
+                .addNodes(wireNode('0000000000000001', Kind.TRANSACTION, 'URL', '', 100))
+                .addNodes(wireNode('0000000000000002', Kind.TRANSACTION, 'SQL', '0000000000000001', 20))
+                .addNodes(wireNode('0000000000000003', Kind.EVENT, 'business', '0000000000000002', 0))
+                .addNodes(wireNode('0000000000000004', Kind.TRANSACTION, 'CALL', '0000000000000001', 30)
                         .setRemoteCall(RemoteCall.newBuilder().setDownstreamService('payment').setCallType('RPC').setStatus('0')))
         def bytes = IngestRequest.newBuilder().setProtocolVersion('1.0').addTrees(wireTree).build().toByteArray()
         def domainTree = IngestRequestMapper.toBatch(IngestRequest.parseFrom(bytes)).trees[0]
@@ -135,8 +144,8 @@ class NestedTracePipelineSpec extends Specification {
             insertTree(_) >> { TraceTreeRow row -> rows[row.messageId] = row }
             insertRelation(_) >> { row -> relations.add(row) }
             selectTree(_) >> { String id -> rows[id] }
-            selectTreesByRoot(_) >> { String id -> rows.values().findAll { it.rootMessageId == id } }
-            selectRelationsByRoot(_) >> { String id -> relations.findAll { it.rootMessageId == id } }
+            selectTreesByTraceId(_) >> { String id -> rows.values().findAll { it.traceId == id } }
+            selectRelationsByTraceId(_) >> { String id -> relations.findAll { it.traceId == id } }
         }
         def rawStore = new ClickHouseRawTreeStore(query, new JsonTreePayloadCodec())
         def reports = new InMemoryHourlyReportStore()
@@ -148,20 +157,30 @@ class NestedTracePipelineSpec extends Specification {
 
         when:
         def result = consumer.consume(domainTree)
-        def assembled = new TraceAssembler(rawStore).assemble('wire', Instant.ofEpochMilli(T + 1000), Duration.ofDays(7))
-        def dto = Mappers.getMapper(TraceConvert).response('wire', assembled)
-        def json = new ObjectMapper().readTree(new ObjectMapper().writeValueAsString(dto))
+        def singleResult = new MessageTreeQueryService(rawStore).find(orderMsgId, Instant.ofEpochMilli(T + 1000), Duration.ofDays(7))
+        def assembled = new TraceAssembler(rawStore).assemble(TRACE_ID, Instant.ofEpochMilli(T + 1000), Duration.ofDays(7))
+        def convert = Mappers.getMapper(TraceConvert)
+        def singleJson = new ObjectMapper().readTree(new ObjectMapper().writeValueAsString(convert.messageTreeResponse(singleResult.tree)))
+        def traceJson = new ObjectMapper().readTree(new ObjectMapper().writeValueAsString(convert.response(assembled)))
 
         then:
         !result.anyFailed()
         rows.size() == 1
         relations.size() == 1
-        rawStore.findByMessageId('wire').nodes*.parentNodeId == [null, 'root', 'sql', 'root']
-        json.children[0].spans*.get('parentNodeId')*.asText() == ['null', 'root', 'sql', 'root']
-        json.children[0].children[0].service.asText() == 'payment'
-        json.children[0].children[0].availability.asText() == 'MISSING'
-        reports.bucket(SeriesKey.of('order', SeriesKind.TRANSACTION, 'SQL', 'sql'), Instant.ofEpochMilli(T)).count() == 1
-        reports.bucket(SeriesKey.of('order', SeriesKind.EVENT, 'business', 'event'), Instant.ofEpochMilli(T)).count() == 1
+        singleJson.nodes.size() == 4
+        singleJson.nodes*.get('parentNodeId')*.asText() == ['null', '0000000000000001', '0000000000000002', '0000000000000001']
+
+        and: '缺失的下游 payment 直接挂接在 CALL 事务节点 0000000000000004 下方'
+        def callJson = traceJson.roots[0].children.find { it.nodeId.asText() == '0000000000000004' }
+        callJson.children[0].service.asText() == 'payment'
+        callJson.children[0].availability.asText() == 'MISSING'
+        callJson.children[0].treeRoot.asBoolean()
+        traceJson.missingTrees.asLong() == 1L
+
+        and: 'CALL 事务也自动进入 Transaction 报表'
+        reports.bucket(SeriesKey.of('order', SeriesKind.TRANSACTION, 'CALL', '0000000000000004'), Instant.ofEpochMilli(T)).count() == 1
+        reports.bucket(SeriesKey.of('order', SeriesKind.TRANSACTION, 'SQL', '0000000000000002'), Instant.ofEpochMilli(T)).count() == 1
+        reports.bucket(SeriesKey.of('order', SeriesKind.EVENT, 'business', '0000000000000003'), Instant.ofEpochMilli(T)).count() == 1
     }
 
     static Node.Builder wireNode(String id, Kind kind, String category, String parent, long duration) {
