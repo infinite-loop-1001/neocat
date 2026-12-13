@@ -1,6 +1,5 @@
 # NeoCat 技术实现方案
 
-> 版本：v1.0 ｜ 状态：阶段2产物，待评审
 > 上游依据：`docs/neocat-product-design-v2/`（CANONICAL，32 条链路）
 > 范围与追溯：见 [00-scope-and-traceability.md](./00-scope-and-traceability.md)
 
@@ -16,8 +15,8 @@
 | [05-mysql-schema.sql](./05-mysql-schema.sql) | MySQL DDL + 初始化脚本（平台时区/超管/默认慢阈值/空通道；无外键与视图，引用完整性在应用层） |
 | [06-clickhouse-schema.sql](./06-clickhouse-schema.sql) | ClickHouse DDL（分钟/小时/日周月桶、原始树、Trace 关系、依赖、质量） |
 | [07-config-and-testing.md](./07-config-and-testing.md) | Apollo 配置项、Spock 测试分层与 mock 边界、前端 mock 开关 |
-| [08-task-pairs.md](./08-task-pairs.md) | TDD 任务对（奇数=红单测，偶数=实现）、执行顺序与门禁 |
-| [14-w3c-trace-propagation-and-tree-merge.md](./14-w3c-trace-propagation-and-tree-merge.md) | W3C 传播边界、MessageTree 独立语义、Trace Tree Merge 与双入口重构方案 |
+| [10-error-model-design.md](./10-error-model-design.md) | 统一异常体系、`ErrorCode` 编号分段与 REST/Protobuf 错误映射 |
+| [14-w3c-trace-propagation-and-tree-merge.md](./14-w3c-trace-propagation-and-tree-merge.md) | W3C 传播边界、MessageTree 独立语义、Trace Tree Merge 与双入口规范 |
 
 ## 设计推进顺序（大到小）
 
@@ -27,7 +26,6 @@
     → 模块内部设计（02）
       → 接口契约与协议（03、04）
         → 存储与配置落地（05、06、07）
-          → 执行编排（08）
 ```
 
 ## 一句话架构

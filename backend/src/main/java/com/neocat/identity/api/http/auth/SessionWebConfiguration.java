@@ -13,6 +13,9 @@ public class SessionWebConfiguration implements WebMvcConfigurer {
     }
     @Override
     public void addInterceptors(InterceptorRegistry registry) {
-        registry.addInterceptor(interceptor).addPathPatterns("/api/**");
+        // /api/v1/ingest 供 Java SDK 直连上报，由 IngestController 按 X-NC-Token 独立鉴权，不走浏览器会话 Cookie
+        registry.addInterceptor(interceptor)
+                .addPathPatterns("/api/**")
+                .excludePathPatterns("/api/v1/ingest");
     }
 }

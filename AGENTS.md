@@ -87,13 +87,13 @@ Protobuf 字段号不一致**不会报错**，而是静默解析错位导致数�
 
 ## 测试硬约束（见 `07-config-and-testing.md` §2）
 
-- 测试必须在**无中间件、无网络**下全绿：禁止连接 MySQL、ClickHouse、Apollo、Redis、SMTP、钉钉、飞书。
+- 测试必须在**无中间件、无网络**下全绿：禁止连接 MySQL、ClickHouse、Apollo、Redis、SMTP、钉钉、飞书、Telegram。
 - 禁止用 H2 或 Testcontainers 冒充真实中间件。
 - Mapper/DAO 连通性留待人工（`*IT`，被 Surefire 排除）。目前没有任何 `@Tag("integration")` 测试。
 - 后端当前时间统一经公共静态 `TimeProvider` 获取，不通过 Spring 注入 Clock，TimeProvider 也不提供设置时钟的方法；Groovy 单测直接给其私有静态时钟字段赋值，结束后赋回 `Clock.systemUTC()`，不使用线程隔离或恢复作用域，领域代码禁止 `Instant.now()`。
 - 动态 Apollo 配置用 `public static volatile` 字段；`SpockConfig.groovy` 关闭并行执行，
   因为测试会通过 `StaticConfigFixture` 修改共享静态状态。
-- 外部通知未实现（`UnsupportedExternalNotifier` 直接抛异常）。禁止断言投递成功。
+- 外部通知已支持邮件（SMTP）、钉钉、飞书、Telegram 四个平台级通道（位于 `platform/infra/channel/` 与 `AlertNotificationEventHandler`）；单测必须通过注入替身隔离网络，禁止在测试中真实外发。
 
 ## 容易踩的坑
 
@@ -119,7 +119,7 @@ Protobuf 字段号不一致**不会报错**，而是静默解析错位导致数�
   应修正 ConfigService 注册地址；临时可用
   `-Denv=DEV -Dapollo.config-service=http://<dev-configservice-host>:8080` 直接指定 ConfigService，
   绕过 Meta 发现（不再从 Meta 刷新服务列表）。此方式同样由目标服务决定配置环境，不能靠 `env` 自动切换。
-- **领域对象是普通类 + Lombok，不再是 `record`。** 字段 `x` 暴露 `getX()`（`boolean` → `isX()`）。
+- **领域对象使用普通类 + Lombok（禁止 `record`）。** 字段 `x` 暴露 `getX()`（`boolean` → `isX()`）。
   手写的行为方法保留原名（例如 `ParseOutcome.valid()`、`TraceTreeNode.messageId()`）。
 - **`-parameters` 编译参数是关键依赖。** 普通类的 `@RequestBody` 绑定靠它；删掉会让 JSON 字段
   静默变成 `null`，而 Groovy mock 单测**测不出**。两个 POM 里都不要移除。
@@ -142,9 +142,7 @@ Protobuf 字段号不一致**不会报错**，而是静默解析错位导致数�
 - `docs/neocat-technical-design/` — 架构、模块、接口契约、建表脚本（`05-mysql-schema.sql`、`06-clickhouse-schema.sql`）、配置与测试。
 - `docs/development/integration-test-runbook.md` — T00、T01–T32（每条链路一个）与 T33–T39 现场用例；当前全部为 `NOT_RUN`。
 - `docs/development/middleware-docker-deployment.md` — 异机逐容器中间件部署。
-- `docs/development/mysql-lock-verification.md` — 新锁表迁移与真实双连接锁验收，当前 NOT_RUN。
-- `docs/development/coding-standards-refactor-verification.md` — 编码规范重构的离线证据与保留缺口。
-- `docs/neocat-technical-design/11-modulith-migration-status.md`、`12-apollo-static-config-status.md` 与 `13-enum-extraction-status.md` — 当前状态与已知缺口。
+- `docs/development/mysql-lock-verification.md` — MySQL 锁表与真实双连接锁验收，当前 NOT_RUN。
 
 ## 状态诚实原则
 

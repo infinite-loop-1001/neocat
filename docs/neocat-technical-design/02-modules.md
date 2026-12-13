@@ -2,7 +2,7 @@
 
 当前包结构：`com.neocat.<module>` 下保留 `api/http`（HTTP 入口）、`api/internal`（模块间方法契约）、`domain`（领域对象、服务与规则）、`infra`（存储、适配器、调度与装配）；不引入空的 `app` 层。各层内按职责细分，例如 `identity/domain/{account,auth,session}`、`analysis/domain/{analyzer,bucket,metric,dependency,schedule}`、`query/domain/{series,stat,report,metric}`、`query/infra/{port,datasource,service}`。小而职责明确的包保持不变；测试包随主要被测职责同步细分。
 
-模块边界仍由 `com.neocat` 直接子包识别，`allowedDependencies` 不变。目标是跨模块仅依赖 `api/internal`，但当前部分领域类型仍通过原具名接口导出，不能声称已经完成接口收紧。Spring Modulith 1.2.10 不合并多个同名包级接口，故新职责子包以**类型级同名 `@NamedInterface`** 聚合原 public 类型及 public 嵌套类型，保留原包声明；`ModuleBoundarySpec` 锁定原接口名与导出集合。完整逐类映射见 [后端分包设计](../superpowers/specs/2026-10-03-backend-package-restructure-design.md)。
+模块边界仍由 `com.neocat` 直接子包识别，`allowedDependencies` 不变。目标是跨模块仅依赖 `api/internal`，但当前部分领域类型仍通过原具名接口导出，不能声称已经完成接口收紧。Spring Modulith 1.2.10 不合并多个同名包级接口，故新职责子包以**类型级同名 `@NamedInterface`** 聚合原 public 类型及 public 嵌套类型，保留原包声明；`ModuleBoundarySpec` 锁定原接口名与导出集合。
 
 ---
 
@@ -587,7 +587,7 @@ public interface DashboardApi {
 | `Recipient` | ruleId, userAccount | 组织告警仅限该叶子有效成员 |
 | `RuleTargetRef` | ruleId, cardId? / rawStat | 组织告警可引用原始统计项或卡片结果 |
 | `WindowState` | ruleId, points[]（启用后写满 X 个点） | 启用/编辑/补人均清零 |
-| `Channel` | EMAIL / DINGTALK / FEISHU | 未配置的通道不可选 |
+| `Channel` | EMAIL / DINGTALK / FEISHU / TELEGRAM | 未配置或未启用的通道不可选；投递由 `AlertNotificationEventHandler` 经 `platform::internal` 的 `NotificationDispatcher` 执行，凭据不离开 `platform` |
 
 ### 10.2 生命周期
 

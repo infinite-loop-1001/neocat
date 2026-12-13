@@ -404,8 +404,7 @@ Trace 通过线程局部变量保存，`NeoCat.attachTrace(root, parent)` 只影
 不自动跨线程传播本地范围。Servlet 异步移交用 `NeoCat.detachTrace()` 解绑原线程但保留句柄所持有的树，
 后续完成回调可结束原树；任意异步业务线程打点不会隐式加入原树。节点数默认上限 2000，可用
 `neocat.max.nodes.per.tree` / `NEOCAT_MAX_NODES_PER_TREE` 或 Builder 的 `maxNodesPerTree()` 调整；
-超限整树丢弃计数，不借用 CAT 截断续树协议。详细源码依据与边界见
-[嵌套 MessageTree 设计](../superpowers/specs/2026-10-28-nested-message-tree-design.md)。
+超限整树丢弃计数，不借用 CAT 截断续树协议。
 
 ### 8.3 client-java-spring（Spring 接入，可选）
 

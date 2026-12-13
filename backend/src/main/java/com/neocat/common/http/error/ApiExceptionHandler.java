@@ -2,18 +2,13 @@ package com.neocat.common.http.error;
 
 import com.neocat.common.error.ErrorCode;
 import com.neocat.common.error.NeocatException;
+import java.util.NoSuchElementException;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.lang3.StringUtils;
-import org.apache.commons.lang3.exception.ExceptionUtils;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.http.ResponseEntity;
 import org.springframework.modulith.NamedInterface;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
-
-import java.util.NoSuchElementException;
-import java.util.Objects;
 
 /**
  * 统一异常处理（技术方案 03-api-contract.md §1.1）。
@@ -33,16 +28,16 @@ public class ApiExceptionHandler {
             log.error("HTTP business failure: status={}, code={}", status, error.code().code(), error);
         } else {
             log.warn("HTTP business rejection: status={}, code={}, exception={}",
-                    status, error.code().code(), ExceptionUtils.getStackTrace(error));
+                    status, error.code().code(), error.getClass().getName());
         }
         return ResponseEntity.status(status)
                 .body(ApiError.of(error.code(), error.getMessage()));
     }
-    /** 框架参数与状态错误归为 400，不泄露堆栈。 */
+    /** 框架参数与状态错误归为 400，不泄露堆栈与原始输入。 */
     @ExceptionHandler({IllegalArgumentException.class, IllegalStateException.class})
     public ResponseEntity<ApiError> handleBadRequest(RuntimeException error) {
         log.warn("HTTP bad request: status=400, code={}, exception={}",
-                ErrorCode.INVALID_PARAM.code(), ExceptionUtils.getStackTrace(error), error);
+                ErrorCode.INVALID_PARAM.code(), error.getClass().getName());
         return ResponseEntity.status(400)
                 .body(ApiError.of(ErrorCode.INVALID_PARAM,
                         ErrorCode.INVALID_PARAM.message(StringUtils.defaultIfBlank(error.getMessage(), "请求参数"))));
@@ -50,7 +45,7 @@ public class ApiExceptionHandler {
     @ExceptionHandler(NoSuchElementException.class)
     public ResponseEntity<ApiError> handleNotFound(NoSuchElementException error) {
         log.warn("HTTP resource not found: status=404, code={}, exception={}",
-                ErrorCode.NOT_FOUND.code(), ExceptionUtils.getStackTrace(error));
+                ErrorCode.NOT_FOUND.code(), error.getClass().getName());
         return ResponseEntity.status(404)
                 .body(ApiError.of(ErrorCode.NOT_FOUND,
                         ErrorCode.NOT_FOUND.message(StringUtils.defaultIfBlank(error.getMessage(), "资源"))));

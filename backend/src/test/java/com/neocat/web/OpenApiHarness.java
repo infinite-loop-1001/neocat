@@ -15,6 +15,7 @@ import com.neocat.catalog.api.http.CatalogController;
 import com.neocat.catalog.domain.service.CatalogService;
 import com.neocat.dashboard.api.http.DashboardController;
 import com.neocat.dashboard.api.http.convert.DashboardConvert;
+import com.neocat.dashboard.api.internal.CardReferences;
 import com.neocat.dashboard.domain.card.CardService;
 import com.neocat.dashboard.domain.dashboard.DashboardService;
 import com.neocat.identity.api.http.IdentityController;
@@ -31,6 +32,8 @@ import com.neocat.organization.domain.membership.OrgMembershipService;
 import com.neocat.organization.domain.tree.OrgNodeRepository;
 import com.neocat.organization.domain.tree.OrgTreeService;
 import com.neocat.platform.api.http.PlatformController;
+import com.neocat.platform.api.internal.PlatformReadModel;
+import com.neocat.platform.application.channel.ChannelManagementService;
 import com.neocat.platform.domain.profile.PlatformService;
 import com.neocat.query.api.http.MetricCountController;
 import com.neocat.query.api.http.ReportController;
@@ -104,11 +107,12 @@ public final class OpenApiHarness {
         List<Class<?>> types = List.of(
                 AuthenticationService.class, AccountService.class, ServiceAvailability.class, AccountRepository.class,
                 OrgTreeService.class, OrgLifecycleService.class, OrgMembershipService.class, OrgNodeRepository.class,
-                PlatformService.class, CatalogService.class, IngestService.class,
+                PlatformService.class, ChannelManagementService.class, CatalogService.class, IngestService.class,
                 MessageTreeQueryService.class, TraceAssembler.class,
                 ReportQueryService.class, MetricCountQueryService.class, DashboardService.class, CardService.class,
                 AlertRuleRepository.class, AlertRuleService.class, AlertLifecycleService.class, PreviewService.class,
-                RecipientService.class, RecipientGateway.class, MinutePointSourceGateway.class);
+                RecipientService.class, RecipientGateway.class, MinutePointSourceGateway.class,
+                PlatformReadModel.class, CardReferences.class);
         return beanFactory -> {
             for (Class<?> type : types) {
                 beanFactory.registerSingleton(type.getSimpleName(), Mockito.mock(type));

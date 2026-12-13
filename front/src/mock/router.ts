@@ -18,11 +18,48 @@ import type {
   Account,
   AlertRule,
   Card,
+  ChannelConfigsResponse,
   Dashboard,
   MockOrgNode,
   OrgNode,
   Sample,
 } from "./model";
+
+function defaultChannelConfigs(): ChannelConfigsResponse {
+  return {
+    email: {
+      enabled: d.platform.channels.email,
+      configured: true,
+      host: "smtp.example.com",
+      port: 465,
+      username: "neocat@example.com",
+      hasPassword: true,
+      from: "neocat@example.com",
+      defaultTo: ["ops@example.com"],
+      starttls: false,
+      ssl: true,
+    },
+    dingtalk: {
+      enabled: d.platform.channels.dingtalk,
+      configured: false,
+      hasWebhookUrl: false,
+      hasSecret: false,
+    },
+    feishu: {
+      enabled: d.platform.channels.feishu,
+      configured: false,
+      hasWebhookUrl: false,
+      hasSecret: false,
+    },
+    telegram: {
+      enabled: d.platform.channels.telegram,
+      configured: false,
+      hasBotToken: false,
+      chatId: "",
+      apiBaseUrl: "",
+    },
+  };
+}
 
 interface MockState {
   session: { userAccount: string; role: string } | null;
@@ -34,6 +71,7 @@ interface MockState {
   cards: Card[];
   alerts: AlertRule[];
   platform: typeof d.platform;
+  channelConfigs: ChannelConfigsResponse;
   seq: { account: number; org: number; dashboard: number; card: number; alert: number };
 }
 
@@ -49,6 +87,7 @@ const state: MockState = {
   cards: [...d.cards],
   alerts: [...d.alerts],
   platform: { ...d.platform, slow: { ...d.platform.slow }, channels: { ...d.platform.channels } },
+  channelConfigs: defaultChannelConfigs(),
   seq: { account: 100, org: 100, dashboard: 100, card: 100, alert: 100 },
 };
 
@@ -62,6 +101,8 @@ export function resetMockState(): void {
   state.dashboards = [...d.dashboards];
   state.cards = [...d.cards];
   state.alerts = [...d.alerts];
+  state.platform = { ...d.platform, slow: { ...d.platform.slow }, channels: { ...d.platform.channels } };
+  state.channelConfigs = defaultChannelConfigs();
 }
 
 /** 对外返回的组织节点：成员关系只在独立端点暴露，与后端 OrgResponse 一致。 */
@@ -532,6 +573,30 @@ export async function mockRequest<T>(url: string, init: { method: string; body?:
     state.dashboards.push(created);
     return created as T;
   }
+  if (/^\/dashboards\/\d+\/rename$/.test(path) && method === "POST") {
+    const id = Number(path.split("/")[2]);
+    const board = state.dashboards.find((x) => x.id === id);
+    if (!board) throw new ApiError(404, E.DASHBOARD_NOT_FOUND, "大盘不存在");
+    requireLeafMember(board.orgId);
+    board.name = String(body.name ?? board.name);
+    return board as T;
+  }
+  if (/^\/dashboards\/\d+$/.test(path) && method === "DELETE") {
+    const id = Number(path.split("/")[2]);
+    const board = state.dashboards.find((x) => x.id === id);
+    if (!board) throw new ApiError(404, E.DASHBOARD_NOT_FOUND, "大盘不存在");
+    requireLeafMember(board.orgId);
+    const removedCardIds = state.cards.filter((c) => c.dashboardId === id).map((c) => c.id);
+    state.cards = state.cards.filter((c) => c.dashboardId !== id);
+    state.dashboards = state.dashboards.filter((x) => x.id !== id);
+    state.alerts
+      .filter((r) => r.target.kind === "CARD_RESULT" && removedCardIds.includes(r.target.cardId))
+      .forEach((r) => {
+        r.enabled = false;
+        r.invalid = true;
+      });
+    return { ok: true } as T;
+  }
   if (/^\/dashboards\/\d+\/cards$/.test(path) && method === "POST") {
     const dashboardId = Number(path.split("/")[2]);
     const dashboard = state.dashboards.find((x) => x.id === dashboardId);
@@ -546,8 +611,9 @@ export async function mockRequest<T>(url: string, init: { method: string; body?:
       targetKind: String(body.targetKind ?? "TRANSACTION"),
       targetType: String(body.targetType ?? "URL"),
       targetName: String(body.targetName ?? "POST /orders"),
+      metricLabels: body.metricLabels == null ? null : String(body.metricLabels),
       formula,
-      unit: body.unit as string ?? "COUNT",
+      unit: inferUnit(formula),
       timeRange: String(body.timeRange ?? "RECENT_24H"),
       thresholdLines: (body.thresholdLines as Card["thresholdLines"]) ?? [],
     };
@@ -569,7 +635,13 @@ export async function mockRequest<T>(url: string, init: { method: string; body?:
     if (dashboard) requireLeafMember(dashboard.orgId);
     const formula = String(body.formula ?? card.formula);
     validateFormula(formula);
+    if (body.service !== undefined) card.service = String(body.service);
+    if (body.targetKind !== undefined) card.targetKind = String(body.targetKind);
+    if (body.targetType !== undefined) card.targetType = String(body.targetType);
+    if (body.targetName !== undefined) card.targetName = String(body.targetName);
+    if (body.metricLabels !== undefined) card.metricLabels = body.metricLabels == null ? null : String(body.metricLabels);
     card.formula = formula;
+    card.unit = inferUnit(formula);
     card.timeRange = String(body.timeRange ?? card.timeRange);
     card.thresholdLines = (body.thresholdLines as Card["thresholdLines"]) ?? card.thresholdLines;
     // 公式变更 → 关联组织告警跟随新公式、关闭、窗口清零
@@ -618,6 +690,13 @@ export async function mockRequest<T>(url: string, init: { method: string; body?:
       state.cards
         .filter((c) => c.dashboardId === x.id)
         .forEach((c) => {
+          const stats = Array.from(
+            new Set(
+              (c.formula.match(/hits|failures|failureRate|qps|avgDuration|tp\d+/gi) ?? []).map((s) =>
+                s === "failureRate" ? "FAILURE_RATE" : s === "avgDuration" ? "AVG" : s.toUpperCase()
+              )
+            )
+          );
           targets.push({
             kind: "CARD_RESULT",
             cardId: c.id,
@@ -625,8 +704,9 @@ export async function mockRequest<T>(url: string, init: { method: string; body?:
             targetKind: c.targetKind,
             targetType: c.targetType,
             targetName: c.targetName,
+            stats,
           });
-          (c.formula.match(/hits|failures|failureRate|qps|avgDuration|tp\d+/g) ?? []).forEach((stat) => {
+          stats.forEach((stat) => {
             targets.push({
               kind: "RAW_STAT",
               cardId: 0,
@@ -634,7 +714,7 @@ export async function mockRequest<T>(url: string, init: { method: string; body?:
               targetKind: c.targetKind,
               targetType: c.targetType,
               targetName: c.targetName,
-              stat,
+              stats: [stat],
             });
           });
         });
@@ -643,36 +723,82 @@ export async function mockRequest<T>(url: string, init: { method: string; body?:
   }
 
   // ── 告警 ─────────────────────────────────────────────────
+  if (path === "/alerts/channels" && method === "GET") {
+    return [
+      { channel: "EMAIL", available: state.platform.channels.email && state.channelConfigs.email.configured },
+      { channel: "DINGTALK", available: state.platform.channels.dingtalk && state.channelConfigs.dingtalk.configured },
+      { channel: "FEISHU", available: state.platform.channels.feishu && state.channelConfigs.feishu.configured },
+      { channel: "TELEGRAM", available: state.platform.channels.telegram && state.channelConfigs.telegram.configured },
+    ] as T;
+  }
   if (path === "/alerts" && method === "GET") {
     const scope = query.get("scope");
     const orgId = query.get("orgId");
     let list = state.alerts;
-    if (scope) list = list.filter((r) => r.scope === scope);
-    if (orgId) list = list.filter((r) => r.orgId === Number(orgId));
+    if (orgId) {
+      requireLeafMember(Number(orgId));
+      list = list.filter((r) => r.orgId === Number(orgId));
+    } else {
+      list = list.filter((r) => r.scope !== "ORGANIZATION" || (r.orgId != null && state.myLeaves.includes(r.orgId)));
+      if (scope) list = list.filter((r) => r.scope === scope);
+    }
     return list as T;
   }
   if (path === "/alerts/preview" && method === "POST") {
-    const scenario = String(body.scenario ?? "TRIGGER");
-    return (d.previewResults[scenario] ?? d.previewResults.TRIGGER) as T;
+    if (typeof body.scenario === "string" && d.previewResults[body.scenario]) {
+      return d.previewResults[body.scenario] as T;
+    }
+    const conditions = Array.isArray(body.conditions) ? (body.conditions as { threshold?: number }[]) : [];
+    const firstThreshold = conditions[0]?.threshold;
+    if (firstThreshold === undefined || firstThreshold === null || Number.isNaN(Number(firstThreshold))) {
+      throw new ApiError(400, E.INVALID_PARAM, "threshold 不能为空");
+    }
+    const variant = Number(firstThreshold) <= 0 ? "INSUFFICIENT_DATA" : Number(firstThreshold) >= 1000 ? "NO_TRIGGER" : "TRIGGER";
+    return d.previewResults[variant] as T;
   }
   if (path === "/alerts" && method === "POST") {
+    const scope = (body.scope as AlertRule["scope"]) ?? "SERVICE";
+    const orgId = body.orgId == null ? null : Number(body.orgId);
+    if (scope === "ORGANIZATION") {
+      if (orgId == null) throw new ApiError(400, E.ALERT_ORG_REQUIRED, "组织告警必须指定叶子组织");
+      requireLeafMember(orgId);
+    }
     const created: AlertRule = {
       id: ++state.seq.alert,
-      scope: (body.scope as AlertRule["scope"]) ?? "SERVICE",
-      orgId: body.orgId == null ? null : Number(body.orgId),
+      scope,
+      orgId,
       name: String(body.name ?? "新规则"),
+      description: String(body.description ?? ""),
       target: body.target as AlertRule["target"],
       combinator: (body.combinator as AlertRule["combinator"]) ?? "AND",
       windowPoints: Number(body.windowPoints ?? 3),
       conditions: (body.conditions as AlertRule["conditions"]) ?? [],
       recipients: (body.recipients as string[]) ?? [],
-      channels: (body.channels as string[]) ?? ["EMAIL"],
+      channels: (body.channels as string[]) ?? [],
       // 保存后一律关闭
       enabled: false,
       invalid: false,
     };
     state.alerts.push(created);
     return created as T;
+  }
+  if (/^\/alerts\/\d+$/.test(path) && method === "POST") {
+    const id = Number(path.split("/")[2]);
+    const rule = state.alerts.find((r) => r.id === id);
+    if (!rule) throw new ApiError(404, E.NOT_FOUND, "规则不存在");
+    rule.scope = (body.scope as AlertRule["scope"]) ?? rule.scope;
+    rule.orgId = body.orgId == null ? null : Number(body.orgId);
+    rule.name = String(body.name ?? rule.name);
+    rule.description = String(body.description ?? rule.description ?? "");
+    if (body.target) rule.target = body.target as AlertRule["target"];
+    rule.combinator = (body.combinator as AlertRule["combinator"]) ?? rule.combinator;
+    rule.windowPoints = Number(body.windowPoints ?? rule.windowPoints);
+    if (body.conditions) rule.conditions = body.conditions as AlertRule["conditions"];
+    if (body.recipients) rule.recipients = body.recipients as string[];
+    if (body.channels) rule.channels = body.channels as string[];
+    rule.enabled = false;
+    rule.invalid = false;
+    return rule as T;
   }
   if (/^\/alerts\/\d+\/(enable|disable)$/.test(path) && method === "POST") {
     const parts = path.split("/");
@@ -692,18 +818,123 @@ export async function mockRequest<T>(url: string, init: { method: string; body?:
   }
   if (path === "/platform/slow-thresholds" && method === "PUT") {
     requireAdmin();
-    const slow = body.slow as typeof state.platform.slow | undefined;
-    if (slow) state.platform.slow = { ...state.platform.slow, ...slow };
+    state.platform.slow = {
+      url: Number(body.url ?? state.platform.slow.url),
+      sql: Number(body.sql ?? state.platform.slow.sql),
+      call: Number(body.call ?? state.platform.slow.call),
+      cache: Number(body.cache ?? state.platform.slow.cache),
+    };
     return state.platform as T;
+  }
+  if (path === "/platform/channels/configs" && method === "GET") {
+    requireAdmin();
+    return structuredClone(state.channelConfigs) as T;
   }
   if (path === "/platform/channels" && method === "PUT") {
     requireAdmin();
-    const channels = body.channels as typeof state.platform.channels | undefined;
-    if (channels) state.platform.channels = { ...state.platform.channels, ...channels };
+    const emailCfg = body.emailConfig as Record<string, unknown> | undefined;
+    if (emailCfg) {
+      const host = String(emailCfg.host ?? "").trim();
+      const port = Number(emailCfg.port ?? 465);
+      const from = String(emailCfg.from ?? "").trim();
+      const hasPassword = Boolean(String(emailCfg.password ?? "").trim()) || state.channelConfigs.email.hasPassword;
+      const defaultTo = Array.isArray(emailCfg.defaultTo)
+        ? (emailCfg.defaultTo as unknown[]).map((v) => String(v).trim()).filter(Boolean)
+        : state.channelConfigs.email.defaultTo;
+      state.channelConfigs.email = {
+        ...state.channelConfigs.email,
+        host,
+        port,
+        username: String(emailCfg.username ?? "").trim(),
+        hasPassword,
+        from,
+        defaultTo,
+        starttls: Boolean(emailCfg.starttls),
+        ssl: Boolean(emailCfg.ssl),
+        configured: Boolean(host && port >= 1 && port <= 65535 && from.includes("@")),
+      };
+    }
+    const dingCfg = body.dingtalkConfig as Record<string, unknown> | undefined;
+    if (dingCfg) {
+      const hasWebhookUrl = Boolean(String(dingCfg.webhookUrl ?? "").trim()) || state.channelConfigs.dingtalk.hasWebhookUrl;
+      const hasSecret = Boolean(String(dingCfg.secret ?? "").trim()) || state.channelConfigs.dingtalk.hasSecret;
+      state.channelConfigs.dingtalk = {
+        ...state.channelConfigs.dingtalk,
+        hasWebhookUrl,
+        hasSecret,
+        configured: hasWebhookUrl,
+      };
+    }
+    const feishuCfg = body.feishuConfig as Record<string, unknown> | undefined;
+    if (feishuCfg) {
+      const hasWebhookUrl = Boolean(String(feishuCfg.webhookUrl ?? "").trim()) || state.channelConfigs.feishu.hasWebhookUrl;
+      const hasSecret = Boolean(String(feishuCfg.secret ?? "").trim()) || state.channelConfigs.feishu.hasSecret;
+      state.channelConfigs.feishu = {
+        ...state.channelConfigs.feishu,
+        hasWebhookUrl,
+        hasSecret,
+        configured: hasWebhookUrl,
+      };
+    }
+    const tgCfg = body.telegramConfig as Record<string, unknown> | undefined;
+    if (tgCfg) {
+      const hasBotToken = Boolean(String(tgCfg.botToken ?? "").trim()) || state.channelConfigs.telegram.hasBotToken;
+      const chatId = String(tgCfg.chatId ?? "").trim();
+      const apiBaseUrl = String(tgCfg.apiBaseUrl ?? "").trim();
+      state.channelConfigs.telegram = {
+        ...state.channelConfigs.telegram,
+        hasBotToken,
+        chatId,
+        apiBaseUrl,
+        configured: Boolean(hasBotToken && chatId),
+      };
+    }
+
+    const emailEnabled = Boolean(body.email);
+    const dingtalkEnabled = Boolean(body.dingtalk);
+    const feishuEnabled = Boolean(body.feishu);
+    const telegramEnabled = Boolean(body.telegram);
+
+    state.platform.channels = {
+      email: emailEnabled,
+      dingtalk: dingtalkEnabled,
+      feishu: feishuEnabled,
+      telegram: telegramEnabled,
+    };
+    state.channelConfigs.email.enabled = emailEnabled;
+    state.channelConfigs.dingtalk.enabled = dingtalkEnabled;
+    state.channelConfigs.feishu.enabled = feishuEnabled;
+    state.channelConfigs.telegram.enabled = telegramEnabled;
     return state.platform as T;
+  }
+  if (/^\/platform\/channels\/[^/]+\/test$/.test(path) && method === "POST") {
+    requireAdmin();
+    const channel = decodeURIComponent(path.split("/")[3]).toUpperCase();
+    const map: Record<string, { configured: boolean }> = {
+      EMAIL: state.channelConfigs.email,
+      DINGTALK: state.channelConfigs.dingtalk,
+      FEISHU: state.channelConfigs.feishu,
+      TELEGRAM: state.channelConfigs.telegram,
+    };
+    const target = map[channel];
+    if (!target) {
+      throw new ApiError(400, E.INVALID_PARAM, `不支持的通知通道：${channel}`);
+    }
+    if (!target.configured) {
+      return { ok: false, message: "该通道尚未保存有效配置，无法测试发送" } as T;
+    }
+    return { ok: true, message: `测试消息发送成功（mock: ${channel}）` } as T;
   }
 
   throw new ApiError(404, E.NOT_FOUND, `mock 未实现的接口：${method} ${path}`);
+}
+
+function inferUnit(formula: string): string {
+  const lower = formula.toLowerCase();
+  if (lower.includes("failurerate") || lower.includes("/")) return "RATE";
+  if (/tp\d+|avgduration|min|max/.test(lower)) return "DURATION";
+  if (/hits|failures|qps/.test(lower)) return "COUNT";
+  return "NUMBER";
 }
 
 /** 公式单位校验（与后端 FormulaParser 同规则的关键子集）。 */

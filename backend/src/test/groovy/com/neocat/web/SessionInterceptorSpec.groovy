@@ -11,6 +11,7 @@ import com.neocat.identity.domain.account.AccountRepository
 import com.neocat.identity.domain.account.AccountStatus
 import com.neocat.identity.domain.account.Role
 import com.neocat.identity.domain.auth.SessionGuard
+import com.neocat.identity.domain.session.AccessHistoryRepository
 import com.neocat.identity.domain.session.SessionRepository
 import com.neocat.identity.domain.session.Session
 import jakarta.servlet.http.Cookie
@@ -160,6 +161,23 @@ class SessionInterceptorSpec extends Specification {
         1 * request.setAttribute(SessionInterceptor.ACCOUNT_ATTRIBUTE, { it instanceof Account && it.getUserAccount() == "alice" })
     }
 
+    def "查询服务报表时记录最近访问服务"() {
+        given:
+        def alice = account("alice")
+        def session = stubSession(alice)
+        def history = Mock(AccessHistoryRepository)
+        interceptor = new SessionInterceptor(new SessionGuard(accounts, sessions), history)
+        stubRequest("GET", "/api/reports/transaction/types", session.getId())
+        request.getParameter("service") >> "order-service"
+
+        when:
+        def allowed = interceptor.preHandle(request, response, new Object())
+
+        then:
+        allowed
+        1 * history.record("alice", "order-service", NOW)
+    }
+
     def "会话过期后访问被拒绝"() {
         given:
         def alice = account("alice")
@@ -231,6 +249,7 @@ class SessionInterceptorSpec extends Specification {
         "GET"  | "/api/alerts"
         "GET"  | "/api/orgs"
         "GET"  | "/api/users"
+        "POST" | "/api/v1/ingest"
     }
 
     def "改密完成后限制解除"() {

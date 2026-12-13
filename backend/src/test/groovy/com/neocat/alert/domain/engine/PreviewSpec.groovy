@@ -9,6 +9,7 @@ import com.neocat.alert.domain.entity.vo.rule.AlertTarget
 import com.neocat.alert.domain.entity.vo.rule.Combinator
 import com.neocat.alert.domain.entity.vo.rule.Comparator
 import com.neocat.alert.domain.entity.vo.rule.Condition
+import com.neocat.alert.domain.entity.vo.source.MinutePoint
 
 import com.neocat.query.domain.stat.Stat
 import spock.lang.Specification
@@ -34,7 +35,7 @@ class PreviewSpec extends Specification {
         pointValues = [:]
         source = Stub(MinutePointSourceGateway) {
             values(_, _, _) >> { AlertTarget target, long minute, List<Stat> stats ->
-                new com.neocat.alert.domain.entity.vo.source.MinutePoint(minute, pointValues.getOrDefault(minute, [:]))
+                new MinutePoint(minute, pointValues.getOrDefault(minute, [:]))
             }
         }
         service = new PreviewService(source)
@@ -68,7 +69,7 @@ class PreviewSpec extends Specification {
             values(cardTarget, _, _) >> { AlertTarget target, long minute, List<Stat> stats ->
                 requestedStats.add(stats)
                 requestedMinutes.add(minute)
-                new com.neocat.alert.domain.entity.vo.source.MinutePoint(minute, [(Stat.HITS): 10.0G])
+                new MinutePoint(minute, [(Stat.HITS): 10.0G])
             }
         })
 
@@ -113,7 +114,7 @@ class PreviewSpec extends Specification {
 
         then: "数据源只收到有效统计项"
         1 * sourceWithoutNullStat.values(cardTarget, MIN_10_00, [Stat.AVG, Stat.HITS]) >>
-                new com.neocat.alert.domain.entity.vo.source.MinutePoint(MIN_10_00, [(Stat.HITS): 10.0G])
+                new MinutePoint(MIN_10_00, [(Stat.HITS): 10.0G])
         0 * sourceWithoutNullStat._
         preview.getResult() == INSUFFICIENT_DATA
         preview.getPoints()[0].getMissingStat() == 'avgDuration'
@@ -133,7 +134,7 @@ class PreviewSpec extends Specification {
         1 * mutableSource.values(r.getTarget(), MIN_10_00, [Stat.HITS]) >>
                 { AlertTarget target, long minute, List<Stat> stats ->
                     stats.add(Stat.FAILURES)
-                    new com.neocat.alert.domain.entity.vo.source.MinutePoint(minute, [(Stat.HITS): 10.0G, (Stat.FAILURES): 0.0G])
+                    new MinutePoint(minute, [(Stat.HITS): 10.0G, (Stat.FAILURES): 0.0G])
                 }
         result.getResult() == TRIGGER
         r.getConditions() == originalConditions

@@ -84,7 +84,7 @@ public class AlertLifecycleService {
                 draft.getRecipients(),
                 draft.getChannels(),
                 false,                  // 编辑后恒为关闭
-                existing.isInvalid()
+                false                   // 重新编辑后恢复有效状态
         );                  // 窗口基线清零
         repository.clearAlertEvalCursor(ruleId);
         // fixme: 先更新告警规则, 再重置更新告警窗口

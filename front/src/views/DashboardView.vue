@@ -39,6 +39,7 @@
             <td class="num">{{ countOf(board.id) }}</td>
             <td class="actions">
               <router-link class="btn btn-ghost btn-sm" :to="`/dashboards/${board.id}`">编辑卡片</router-link>
+              <button class="btn btn-ghost btn-sm" type="button" @click="rename(board)">重命名</button>
               <button class="btn btn-ghost btn-sm" type="button" @click="remove(board.id)">删除</button>
             </td>
           </tr>
@@ -58,13 +59,30 @@ import type { Card, Dashboard, OrgNode } from "../mock/model";
 
 const boards = ref<Dashboard[]>([]);
 const leafOrgs = ref<OrgNode[]>([]);
-const cards = ref<Card[]>([]);
+const cardCounts = ref<Record<number, number>>({});
 const orgId = ref<number | null>(null);
 const newName = ref("");
 const error = ref("");
 
 function countOf(dashboardId: number): number {
-  return cards.value.filter((c) => c.dashboardId === dashboardId).length;
+  return cardCounts.value[dashboardId] ?? 0;
+}
+
+async function loadBoards() {
+  if (orgId.value === null) {
+    boards.value = [];
+    cardCounts.value = {};
+    return;
+  }
+  const loaded = await api<Dashboard[]>("/dashboards", { query: { orgId: orgId.value } });
+  boards.value = loaded;
+  const pairs = await Promise.all(
+    loaded.map(async (board) => {
+      const list = await api<Card[]>("/cards", { query: { dashboardId: board.id } });
+      return [board.id, list.length] as const;
+    })
+  );
+  cardCounts.value = Object.fromEntries(pairs);
 }
 
 async function load() {
@@ -74,7 +92,7 @@ async function load() {
   if (orgId.value === null && leafOrgs.value.length) {
     orgId.value = leafOrgs.value[0].id;
   }
-  boards.value = await api<Dashboard[]>("/dashboards");
+  await loadBoards();
 }
 
 async function create() {
@@ -88,19 +106,38 @@ async function create() {
     return;
   }
   try {
-    await api("/dashboards", { method: "POST", body: { orgId: orgId.value, name: newName.value } });
+    await api("/dashboards", { method: "POST", body: { orgId: orgId.value, name: newName.value.trim() } });
     newName.value = "";
-    await load();
+    await loadBoards();
   } catch (e) {
     error.value = e instanceof ApiError ? e.message : "创建失败";
   }
 }
 
+async function rename(board: Dashboard) {
+  error.value = "";
+  const next = window.prompt("请输入新的大盘名称", board.name);
+  if (!next || !next.trim() || next.trim() === board.name) return;
+  try {
+    await api(`/dashboards/${board.id}/rename`, { method: "POST", body: { name: next.trim() } });
+    await loadBoards();
+  } catch (e) {
+    error.value = e instanceof ApiError ? e.message : "重命名失败";
+  }
+}
+
 async function remove(id: number) {
-  await api(`/dashboards/${id}`, { method: "DELETE" });
-  await load();
+  error.value = "";
+  try {
+    await api(`/dashboards/${id}`, { method: "DELETE" });
+    await loadBoards();
+  } catch (e) {
+    error.value = e instanceof ApiError ? e.message : "删除失败";
+  }
 }
 
 onMounted(load);
-watch(orgId, load);
+watch(orgId, () => {
+  void loadBoards();
+});
 </script>

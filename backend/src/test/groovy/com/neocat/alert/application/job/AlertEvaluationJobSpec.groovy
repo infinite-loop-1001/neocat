@@ -19,6 +19,7 @@ import spock.lang.Specification
 import java.time.Clock
 import java.time.Instant
 import java.time.ZoneOffset
+import java.time.temporal.ChronoUnit
 
 class AlertEvaluationJobSpec extends Specification {
     def cleanup() {
@@ -53,9 +54,12 @@ class AlertEvaluationJobSpec extends Specification {
         given:
         def broken = rule(1L)
         def healthy = rule(2L)
-        def now = Instant.ofEpochMilli(T).truncatedTo(java.time.temporal.ChronoUnit.MINUTES).plusSeconds(65)
-        def completed = now.minusSeconds(5).truncatedTo(java.time.temporal.ChronoUnit.MINUTES)
+        def now = Instant.ofEpochMilli(T).truncatedTo(ChronoUnit.MINUTES).plusSeconds(65)
+        def completed = now.minusSeconds(5).truncatedTo(ChronoUnit.MINUTES)
                 .minusSeconds(60).toEpochMilli()
+        def brokenCursor = AlertEvalCursor.empty(1L, completed)
+        def healthyCursor = AlertEvalCursor.empty(2L, completed)
+        def nextHealthyCursor = AlertEvalCursor.of(2L, completed, completed)
         TimeProvider.clock = Clock.fixed(now, ZoneOffset.UTC)
 
         when:
@@ -63,9 +67,31 @@ class AlertEvaluationJobSpec extends Specification {
 
         then:
         1 * repository.enabledRules() >> [broken, healthy]
-        1 * engine.onMinute(broken, _ as AlertEvalCursor, completed) >> { throw new IllegalStateException('malformed rule') }
-        1 * engine.onMinute(healthy, _ as AlertEvalCursor, completed) >>
-                new EvaluationResult(false, AlertEvalCursor.empty(2L, completed))
+        1 * repository.findAlertEvalCursor(1L) >> brokenCursor
+        1 * repository.findAlertEvalCursor(2L) >> healthyCursor
+        1 * engine.onMinute(broken, brokenCursor, completed) >> { throw new IllegalStateException('malformed rule') }
+        1 * engine.onMinute(healthy, healthyCursor, completed) >>
+                new EvaluationResult(false, nextHealthyCursor)
+        1 * repository.saveAlertEvalCursor(nextHealthyCursor)
+    }
+
+    def 'already evaluated minute is skipped for the same rule cursor'() {
+        given:
+        def healthy = rule(2L)
+        def now = Instant.ofEpochMilli(T).truncatedTo(ChronoUnit.MINUTES).plusSeconds(65)
+        def completed = now.minusSeconds(5).truncatedTo(ChronoUnit.MINUTES)
+                .minusSeconds(60).toEpochMilli()
+        def evaluatedCursor = AlertEvalCursor.of(2L, completed - 60_000L, completed)
+        TimeProvider.clock = Clock.fixed(now, ZoneOffset.UTC)
+
+        when:
+        job.evaluate()
+
+        then:
+        1 * repository.enabledRules() >> [healthy]
+        1 * repository.findAlertEvalCursor(2L) >> evaluatedCursor
+        0 * engine._
+        0 * repository.saveAlertEvalCursor(_)
     }
 
     def 'scheduler waits for the configured delay then evaluates the completed minute once'() {

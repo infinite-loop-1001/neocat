@@ -6,7 +6,7 @@
  */
 @ApplicationModule(
         displayName = "Platform",
-        allowedDependencies = {"common", "common :: locking", "common :: error", "common :: config", "common :: time", "common :: queue"})
+        allowedDependencies = {"common", "common :: locking", "common :: error", "common :: http", "common :: config", "common :: time", "common :: queue"})
 package com.neocat.platform;
 
 import org.springframework.modulith.ApplicationModule;

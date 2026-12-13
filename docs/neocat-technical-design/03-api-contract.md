@@ -217,7 +217,7 @@ bucket 只覆盖粒度，不改变窗口
 #### Metric count 总览与详情（前后端共享契约，2026-10-02）
 
 Metric 页面不从旧排名列表累加总量，使用以下独立契约。真实后端新增 `MetricCountController`，
-当前小时查内存，历史查 ClickHouse；不会回退到硬编码指标或随机趋势。部署前需执行本次迁移。
+当前小时查内存，历史查 ClickHouse；不会回退到硬编码指标或随机趋势。
 
 | 方法 | 路径 | 响应（与现有报表一致，直接 JSON，无额外 data 包装） |
 |---|---|---|
@@ -239,8 +239,8 @@ Metric 页面不从旧排名列表累加总量，使用以下独立契约。真�
 - 当前实现独立序列名额为小时内先到先得，count 不依赖重新选举 TopN；新元数据记录实际
   归属，不根据后续排名重写解释已落库身份。严格按次数重选并搬迁分布仍非本轮实现。
 - 当前 count 页不增加数值统计、分位、环比或大盘钉选；既有旧接口继续保留。
-- ClickHouse 执行 `migrations/2026-10-02-metric-heartbeat.sql` 后再部署应用。
-  新桶按来源/key/时间/版本先去重快照，再汇总，避免分钟刷新与整点补刷重复计数。
+- ClickHouse 按 `06-clickhouse-schema.sql` 初始化后再部署应用。
+  桶按来源/key/时间/版本先去重快照，再汇总，避免分钟刷新与整点补刷重复计数。
 
 ### 4.8 依赖
 
@@ -385,7 +385,7 @@ Metric 页面不从旧排名列表累加总量，使用以下独立契约。真�
     { "stat": "HITS", "comparator": "GTE", "threshold": 10 }
   ],
   "recipients": ["keith.ji", "alice"],
-  "channels": ["EMAIL", "DINGTALK"]
+  "channels": ["EMAIL", "DINGTALK", "FEISHU", "TELEGRAM"]
 }
 ```
 
@@ -408,10 +408,12 @@ Metric 页面不从旧排名列表累加总量，使用以下独立契约。真�
 
 | 方法 | 路径 | 权限 | 说明 |
 |---|---|---|---|
-| GET | `/api/platform` | 登录 | `{ timezone, initialized, slow:{url,sql,call,cache}, channels:{email,dingtalk,feishu} }` |
+| GET | `/api/platform` | 登录 | `{ timezone, initialized, slow:{url,sql,call,cache}, channels:{email,dingtalk,feishu,telegram} }` |
 | PUT | `/api/platform/slow-thresholds` | ADMIN | 只影响后续分析，不回算历史 |
-| PUT | `/api/platform/channels` | ADMIN | 开关 + 凭据；未配置的通道不出现在告警选项 |
-| — | — | — | **无修改时区的端点**（一期不允许） |
+| GET | `/api/platform/channels/configs` | ADMIN | 返回 4 个通道的脱敏配置视图（不返回明文密码/Webhook/Secret/BotToken） |
+| PUT | `/api/platform/channels` | ADMIN | 更新通道开关与可选凭据；敏感字段留空保留旧值，启用前校验必填项 |
+| POST | `/api/platform/channels/{channel}/test` | ADMIN | 使用已保存凭据向指定通道（`EMAIL`/`DINGTALK`/`FEISHU`/`TELEGRAM`）发送测试消息 |
+| PUT | `/api/platform/timezone` | 登录 | 恒定返回 422 `TIMEZONE_IMMUTABLE`（运行期禁止修改时区） |
 
 ---
 

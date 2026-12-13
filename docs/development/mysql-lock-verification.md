@@ -5,8 +5,7 @@
 
 ## 1. 升级前置与范围
 
-新库 `05-mysql-schema.sql` 已含 `nc_distributed_lock`；已有库先备份、演练、审批执行
-`migrations/2026-10-03-distributed-lock.sql`。确认 InnoDB、主键 `lock_key`、`utf8mb4_bin`；
+`docs/neocat-technical-design/05-mysql-schema.sql` 已含 `nc_distributed_lock`。确认 InnoDB、主键 `lock_key`、`utf8mb4_bin`；
 应用账号具备 SELECT / INSERT / UPDATE 权限。MySQL 锁不增加外键，不使用 GET_LOCK。
 
 当前低频共享元数据写入口统一使用稳定键 `metadata`：平台初始化及配置、账号管理、

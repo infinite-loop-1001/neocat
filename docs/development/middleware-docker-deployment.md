@@ -50,7 +50,7 @@ docker network inspect infra-net
 
 如果应用容器当前只在 `compose_infra-net`，它**不能自动解析** `neocat-ch`；应将应用容器额外连接到 `infra-net`（确认不会破坏现有网络后执行 `docker network connect infra-net <应用容器名>`），或使用宿主机地址方式。不要把 `compose_infra-net` 误写成 `infra-net`，也不要创建同名替代网络。
 
-**仅新库**（从仓库根目录，在中间件机可访问 SQL 文件时执行；`docker exec -i` 必须带 `-i`）：
+初始化数据库（从仓库根目录，在中间件机可访问 SQL 文件时执行；`docker exec -i` 必须带 `-i`）：
 
 ```bash
 docker exec -i neocat-ch clickhouse-client --user neocat --password "$CH_PASSWORD" \
@@ -59,26 +59,11 @@ docker exec neocat-ch clickhouse-client --user neocat --password "$CH_PASSWORD" 
   --query 'SHOW TABLES FROM neocat'
 ```
 
-期望十一张表（`nc_minute_bucket`, `nc_hour_bucket`, `nc_day_bucket`, `nc_week_bucket`, `nc_month_bucket`, `nc_metric_hour_rank`, **`nc_metric_label_metadata`**, `nc_raw_tree`, `nc_trace_relation`, `nc_quality_event`, `nc_ingest_stat`）。**已有库**走下述增量升级，不重放新库脚本；不可认为 `IF NOT EXISTS` 就会补列/TTL。SQL 执行错误即停止、保留日志，先核对驱动与数据库版本。
+期望十一张表（`nc_minute_bucket`, `nc_hour_bucket`, `nc_day_bucket`, `nc_week_bucket`, `nc_month_bucket`, `nc_metric_hour_rank`, `nc_metric_label_metadata`, `nc_raw_tree`, `nc_trace_relation`, `nc_quality_event`, `nc_ingest_stat`）。项目尚未上线，直接按最新 `06-clickhouse-schema.sql` 初始化建表；SQL 执行错误即停止、保留日志，先核对驱动与数据库版本。
 
-### 2.1 已有 ClickHouse：Metric count / Heartbeat 增量升级
+数据边界：全量 Metric count 包含 `other` 一次，筛选同键 OR、异键 AND；`other` 导致无法恢复时 `value=null / quality=MERGED_OTHER`，无采集 `NO_DATA`，未发生窗口 `NOT_OCCURRED`，均不补零。
 
-升级脚本：[2026-10-02-metric-heartbeat.sql](../neocat-technical-design/migrations/2026-10-02-metric-heartbeat.sql)。此脚本已编写，**尚未在真实 ClickHouse 执行验收**；可重复执行不等于覆盖所有历史版本差异。先在副本核对基础表、引擎、排序键及 `06-clickhouse-schema.sql` 的其他差异，缺基础表/旧字段时停止并交 DBA 审查，不自行猜测补齐。
-
-1. 记录旧应用/SDK/前端产物及 SHA256、Apollo 发布版本、十一表的 `SHOW CREATE TABLE`，备份数据并演练恢复。暂停接收上报和异步消费/刷新/滚动写入，等待在途任务结束，再做一致备份；业务侧 sender 的积压、丢弃与重试须记录。
-2. 副本演练通过且审批后，在**升级后端启动前**执行（以下仅是操作命令，本次未执行）：
-
-   ```bash
-   docker exec -i neocat-ch clickhouse-client --user neocat --password "$CH_PASSWORD" \
-     --multiquery < docs/neocat-technical-design/migrations/2026-10-02-metric-heartbeat.sql
-   ```
-
-3. 保存执行结果，逐表只读复核五级桶 `nc_{minute,hour,day,week,month}_bucket` 的 `value_count`、`value_count_missing`、`value_last`、`value_last_time`、`snapshot_source`、`snapshot_version`；小时及以上的 `covered_seconds`，周/月的 `problem_category`，以及新 `nc_metric_label_metadata` 的 `labels_json/merged/version/source`。用 `SHOW CREATE TABLE`/`DESCRIBE TABLE` 与脚本比对类型、默认值、TTL，不只数表。
-4. 发布兼容后端并完成 Apollo 两跳预检、生产装配和读写冒烟，再更新 SDK/前端。恢复一小组隔离实例，执行联调 T20/T21 与 T33/T35，确认重复刷新不会重复累计、跨小时来源和标签筛选正确后才扩大流量。跨桶验证要等真实刷新，HTTP 202 不代表落库。
-
-历史数据边界：旧 Heartbeat 仅存 sum，不能还原事件时间最后采样，保持 `null` 缺口；旧 Metric 缺观测次数或标签归属时不伪造 count/筛选结果，不把 `value_count` 回填成 sum。全量 count 包含 `other` 一次，筛选同键 OR、异键 AND；`other` 导致无法恢复时 `value=null / quality=MERGED_OTHER`，无采集 `NO_DATA`，未发生窗口 `NOT_OCCURRED`，均不补零。
-
-### 2.2 SDK 的 Heartbeat 采集边界
+### 2.1 SDK 的 Heartbeat 采集边界
 
 `NeoCat.logJvmHeartbeat()` 是**显式采样方法，不安装定时器**；调用方按业务生命周期安排采样及关闭/flush，并注入真实 `MessageSender`（仓库无内置 HTTP sender）。标准 MXBean sampler 对已识别内存池/收集器采样；未知、不支持或 max=-1 保持字段缺失，不能补零。旧 GC 不等于 Full GC，默认 sampler 不猜测 Full GC；可由具备可靠来源的调用方通过 `logHeartbeat(Map<String,String>)` 提供 `fullGcCount/fullGcTime`。
 
@@ -99,31 +84,7 @@ docker logs --tail 80 neocat-mysql
 docker exec -it neocat-mysql mysql -u root -p -e 'SELECT VERSION()'
 ```
 
-新库先用 DBA 账号执行仓库根目录的全新脚本：`mysql -h <MYSQL_HOST> -u <DBA> -p < docs/neocat-technical-design/05-mysql-schema.sql`；脚本会建库建表。之后 DBA 根据应用机来源创建账号，示意：`CREATE USER 'neocat'@'<APP_HOST或受控网段>' IDENTIFIED BY '<随机密码>'; GRANT SELECT,INSERT,UPDATE,DELETE ON neocat.* TO 'neocat'@'<APP_HOST或受控网段>';`（两个 SQL 在 DBA 的 mysql 交互界面执行，不把密码放 shell 历史）。若需应用运行期调整 ClickHouse TTL，与 MySQL 账号权限无关，另由数据库管理员控制。验证 `SELECT initialized,timezone FROM neocat.nc_platform_profile;`（一行 0）及 `SELECT channel,enabled FROM neocat.nc_channel_config;`（三行全 0）。SQL 文件有**非幂等 `CREATE TABLE`**，切勿对已有 NeoCat 库重放。
-
-### 已有 NeoCat 库的迁移门槛
-
-**本轮新增的 MySQL 锁表**：升级到使用 `@MySqlLocked` 的应用之前，审批并在隔离副本演练
-[`migrations/2026-10-03-distributed-lock.sql`](migrations/2026-10-03-distributed-lock.sql)。选择 NeoCat 业务库执行，
-随后 `SHOW CREATE TABLE nc_distributed_lock` 确认 InnoDB、`lock_key` 完整主键、`utf8mb4_bin` 排序规则。
-该脚本仅新增锁表，**不能补齐其他已有库差异**；`IF NOT EXISTS` 也不能证明已有同名表结构正确。
-应用账号需对此表有 SELECT / INSERT / UPDATE 权限。当前现场状态 **NOT_RUN**。
-回退旧应用时保留此空闲表即可，不为回退而删除业务数据；删除表必须在所有新应用停机后单独审批。
-真实双连接验证见 [锁验收步骤](mysql-lock-verification.md)，未验证前不得宣称跨实例互斥已经通过。
-
-停止应用写入、备份并在副本演练。逐表 `SHOW CREATE TABLE`/`SHOW COLUMNS` 与 `05-mysql-schema.sql` 对比：新增告警规则 `target_metric_name/target_metric_labels/formula_stats/channels` 等列、`nc_org_resource` 投影表及其他差异必须有单独审批的增量 DDL。旧 `channels` 应先从 `nc_alert_recipient.channel` 按规则去重回填；无收件人的旧规则**无法推断原通道**，人工核对后才允许加 NOT NULL。参照 `05-mysql-schema.sql` 第 262–270 行同步回填投影，并核对每个组织大盘数、卡片数、组织规则数与源表一致。
-
-**外键变更（本次 SQL 已改为不使用外键）**：新脚本删除了全部 14 个 `FOREIGN KEY`；应用改为在同一事务内显式按依赖顺序级联删除。已有库若仍存在旧外键，必须在增量迁移中一并移除，否则版本并行期行为不一致。先按以下只读语句列出待删约束，再逐条 `DROP FOREIGN KEY`（约束名以实际输出为准，不要照抄示例）：
-
-```sql
-SELECT TABLE_NAME, CONSTRAINT_NAME, REFERENCED_TABLE_NAME
-FROM information_schema.KEY_COLUMN_USAGE
-WHERE TABLE_SCHEMA = 'neocat' AND REFERENCED_TABLE_NAME IS NOT NULL;
--- 逐条形如（约束名取自上一查询，先备份并核对后执行）：
--- ALTER TABLE nc_card DROP FOREIGN KEY fk_nc_card_dashboard;
-```
-
-`DROP FOREIGN KEY` 只删约束、保留索引与数据；不要用 `DROP INDEX`，否则会连带丢失查询用的索引。迁移完成后必须复验：`information_schema` 查询返回空集，且「删除大盘要删掉其卡片与阈值线、删除规则要删掉其条件/收件人/窗口点」在副本上实测无悬挂行——新版代码不再依赖数据库级联，**仅删约束而不升级应用会留下悬挂数据**。**本仓库尚无已验证的增量迁移脚本**；没有经过副本验证和回滚方案就停止，不把新库建表 SQL 冒充迁移。
+初始化数据库先用 DBA 账号执行仓库根目录的最新初始化脚本：`mysql -h <MYSQL_HOST> -u <DBA> -p < docs/neocat-technical-design/05-mysql-schema.sql`；脚本会建库建表（共 19 张表，含 `nc_distributed_lock`、`nc_org_resource`、`nc_alert_eval_cursor`，无外键约束与视图，引用完整性由应用在同一事务内维护）。之后 DBA 根据应用机来源创建账号，示意：`CREATE USER 'neocat'@'<APP_HOST或受控网段>' IDENTIFIED BY '<随机密码>'; GRANT SELECT,INSERT,UPDATE,DELETE ON neocat.* TO 'neocat'@'<APP_HOST或受控网段>';`（两个 SQL 在 DBA 的 mysql 交互界面执行，不把密码放 shell 历史）。若需应用运行期调整 ClickHouse TTL，与 MySQL 账号权限无关，另由数据库管理员控制。验证 `SELECT initialized,timezone FROM neocat.nc_platform_profile;`（一行 0）及 `SELECT channel,enabled FROM neocat.nc_channel_config;`（三行全 0）。真实双连接锁验证见 [锁验收步骤](mysql-lock-verification.md)，未验证前不得宣称跨实例互斥已经通过。
 
 ## 4. 可选：新环境 Apollo 2.4.0 三个独立容器
 
@@ -244,8 +205,8 @@ location / { try_files $uri $uri/ /index.html; }
 ### 6.1 验收与回退
 
 - 上线前完成 T00、T11–T23、T33–T37 的真实记录；特别是 Metric 新 `/metrics`、`/labels`、`/count` 路径和 Heartbeat 20 项、实例隔离、缺口语义。SDK 令牌认证、HTTP sender 和外部通知的阻断项未消除前，不能宣布整套系统生产就绪。
-- 回退先暂停写入，保留失败产物、时间窗、schema 与脱敏证据；恢复已验证兼容的应用/SDK/前端及 Apollo 发布版本。增量脚本没有 DROP/逆向脚本，不为回退盲删新表/列，也不假设旧版本一定能读新 schema；必须在副本验证兼容，否则用演练过的备份恢复流程并明确升级后数据的 RPO/损失窗口。
-- 数据恢复、容器重启和迁移由运维批准后现场执行。本次仅改代码结构和操作文档，**未迁移运行库、未执行服务器部署或回退**。
+- 回退先暂停写入，保留失败产物、时间窗、schema 与脱敏证据；恢复已验证兼容的应用/SDK/前端及 Apollo 发布版本，必要时用演练过的备份恢复流程并明确 RPO/损失窗口。
+- 数据恢复与容器重启由运维批准后现场执行。本文档仅作操作说明，**未执行服务器部署或回退**。
 
 ## 7. 复验、持久化、备份和排障
 

@@ -8,7 +8,47 @@ export interface PlatformProfile {
   timezone: string;
   initialized: boolean;
   slow: { url: number; sql: number; call: number; cache: number };
-  channels: { email: boolean; dingtalk: boolean; feishu: boolean };
+  channels: { email: boolean; dingtalk: boolean; feishu: boolean; telegram: boolean };
+}
+
+export interface EmailChannelConfigView {
+  enabled: boolean;
+  configured: boolean;
+  host: string;
+  port: number;
+  username: string;
+  hasPassword: boolean;
+  from: string;
+  defaultTo: string[];
+  starttls: boolean;
+  ssl: boolean;
+}
+
+export interface WebhookChannelConfigView {
+  enabled: boolean;
+  configured: boolean;
+  hasWebhookUrl: boolean;
+  hasSecret: boolean;
+}
+
+export interface TelegramChannelConfigView {
+  enabled: boolean;
+  configured: boolean;
+  hasBotToken: boolean;
+  chatId: string;
+  apiBaseUrl: string;
+}
+
+export interface ChannelConfigsResponse {
+  email: EmailChannelConfigView;
+  dingtalk: WebhookChannelConfigView;
+  feishu: WebhookChannelConfigView;
+  telegram: TelegramChannelConfigView;
+}
+
+export interface ChannelTestResponse {
+  ok: boolean;
+  message: string;
 }
 
 export interface Account {
@@ -117,10 +157,26 @@ export interface Card {
   targetKind: string;
   targetType: string;
   targetName: string;
+  metricLabels?: string | null;
   formula: string;
   unit: string;
   timeRange: string;
   thresholdLines: ThresholdLineModel[];
+}
+
+export interface AlertableTarget {
+  kind: "CARD_RESULT" | "RAW_STAT";
+  cardId: number;
+  service: string;
+  targetKind: string;
+  targetType: string;
+  targetName: string;
+  stats: string[];
+}
+
+export interface AlertChannelOption {
+  channel: string;
+  available: boolean;
 }
 
 export interface Dashboard {
@@ -142,9 +198,11 @@ export interface AlertTargetModel {
   service: string;
   reportKind: string;
   /** 指标对象分类，如 URL / SQL。 */
-  targetType: string;
+  type: string;
   /** 指标对象名称。 */
-  targetName: string;
+  name: string;
+  /** 卡片公式引用的统计项。 */
+  formulaStats?: string[];
 }
 
 export interface AlertRule {
@@ -152,6 +210,7 @@ export interface AlertRule {
   scope: "SERVICE" | "ORGANIZATION";
   orgId: number | null;
   name: string;
+  description?: string;
   target: AlertTargetModel;
   combinator: "AND" | "OR";
   windowPoints: number;

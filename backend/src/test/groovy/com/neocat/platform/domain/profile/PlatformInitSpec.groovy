@@ -65,7 +65,7 @@ class PlatformInitSpec extends Specification {
         profile.getSlowThresholds().getCacheMs() == 50
     }
 
-    def "初始化建立空的邮件、钉钉、飞书通道"() {
+    def "初始化建立空的邮件、钉钉、飞书与 Telegram 通道"() {
         when:
         service.initialize(new InitRequest(ZoneId.of("Asia/Shanghai"), "root", "NeoCat@2026"), NOW)
 
@@ -73,6 +73,7 @@ class PlatformInitSpec extends Specification {
         1 * channels.save({ it.getType() == ChannelType.EMAIL && !it.isEnabled() && it.getConfig() == null })
         1 * channels.save({ it.getType() == ChannelType.DINGTALK && !it.isEnabled() && it.getConfig() == null })
         1 * channels.save({ it.getType() == ChannelType.FEISHU && !it.isEnabled() && it.getConfig() == null })
+        1 * channels.save({ it.getType() == ChannelType.TELEGRAM && !it.isEnabled() && it.getConfig() == null })
     }
 
     def "初始化不建立任何组织、大盘或组织告警"() {

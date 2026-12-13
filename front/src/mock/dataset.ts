@@ -263,7 +263,7 @@ export const platform: PlatformProfile = {
   timezone: "Asia/Shanghai",
   initialized: true,
   slow: { url: 1000, sql: 100, call: 1000, cache: 50 },
-  channels: { email: true, dingtalk: false, feishu: false },
+  channels: { email: true, dingtalk: false, feishu: false, telegram: false },
 };
 
 /**
@@ -389,9 +389,7 @@ export const problemNames: Record<string, { name: string; total: number; tp99: n
  * 直接从前端编目推导，而不是再抄一份：抄一份的话两边迟早会不一致，
  * 而「mock 有、页面请求不到」或反过来的偏差，恰恰是最难发现的一类 bug。
  *
- * **注意事项**：`heap-*`、`gc-count/time`、`threads` 已有上报协议、客户端与后端分析支撑；
- * 内存分区与 young/old/full GC 目前只有前端与 mock 支持，真实环境需要扩展上报协议后才能产出数据。
- * 详见 docs/superpowers/specs/2026-10-02-heartbeat-metric-grid-design.md。
+ * **注意事项**：`heap-*`、`gc-count/time`、`threads` 与内存分区 / GC 细分指标定义与后端 20 项编目对齐。
  */
 export const heartbeatMetrics = HEARTBEAT_METRICS;
 
@@ -952,8 +950,8 @@ export const alerts: AlertRule[] = [
       cardId: 0,
       service: "order",
       reportKind: "TRANSACTION",
-      targetType: "URL",
-      targetName: "POST /orders",
+      type: "URL",
+      name: "POST /orders",
     },
     combinator: "AND",
     windowPoints: 3,
@@ -973,8 +971,8 @@ export const alerts: AlertRule[] = [
       cardId: 11,
       service: "pay",
       reportKind: "TRANSACTION",
-      targetType: "URL",
-      targetName: "POST /pay",
+      type: "URL",
+      name: "POST /pay",
     },
     combinator: "OR",
     windowPoints: 5,

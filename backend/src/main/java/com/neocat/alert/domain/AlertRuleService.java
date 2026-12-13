@@ -2,19 +2,20 @@ package com.neocat.alert.domain;
 
 import com.neocat.alert.domain.entity.AlertRule;
 import com.neocat.alert.domain.entity.vo.rule.AlertScope;
+import com.neocat.alert.domain.repository.AlertRuleRepository;
+import com.neocat.common.locking.MySqlLocked;
+import java.util.Objects;
+import org.apache.commons.collections4.CollectionUtils;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.modulith.NamedInterface;
 import org.springframework.stereotype.Service;
-import java.util.Objects;
-import org.apache.commons.collections4.CollectionUtils;
 
 /**
  * 告警规则用例（PRD 06 §2、§3、§8）。
  *
  * <p>**保存后一律为关闭状态**：这是 PRD 反复强调的语义
  * （§3.1「规则持久化为关闭」、§3.3「编辑后自动变为关闭」、§12 验收 1、7）。
- * 实现上由 {@link #save} 强制把 `enabled` 置为 false 并将窗口基线清空，
- * 使调用方无法通过传参绕过——比依赖调用方自觉更可靠。
+ * 实现上由 {@link #save} 强制把 `enabled` 置为 false，使调用方无法通过传参绕过。
  *
  * <p>保存动作本身**不发送任何通知**：正式通知只由分钟调度在窗口满足时触发。
  *
@@ -29,27 +30,26 @@ import org.apache.commons.collections4.CollectionUtils;
 @NamedInterface("alert")
 public class AlertRuleService {
 
-    // fixme: 这里改成可配置的
     /** 窗口长度上限：24 小时，避免长时间窗口导致告警实际不可用。 */
     private static final int MAX_WINDOW_POINTS = 1440;
 
-    /**
-     * 保存规则。
-     *
-     * @return 保存后的规则；**恒为关闭状态且窗口基线为空**
-     */
-    public AlertRule save(AlertRule draft) {
-        validate(draft);
-        AlertRule persisted = draft.withId(draft.getId() == 0 ? nextId() : draft.getId());
-        // 强制关闭并清空窗口基线：新建与编辑共用同一语义
-        // fixme: 这里没有实现持久化逻辑?
-        return persisted.withEnabled(false);
+    private final AlertRuleRepository repository;
+
+    @Autowired
+    public AlertRuleService(AlertRuleRepository repository) {
+        this.repository = Objects.requireNonNull(repository, "repository");
     }
 
-    // fixme: 不需要这个, 自增 id 直接用持久化里的 id 就可以了 (repository 里做 id 回填 )
-    /** 供子类/测试替换的自增 ID 源。 */
-    long nextId() {
-        return System.nanoTime();
+    /**
+     * 保存规则并持久化到仓储。
+     *
+     * @return 持久化后的规则；**恒为关闭状态且带仓储分配的 ID**
+     */
+    @MySqlLocked("metadata")
+    public AlertRule save(AlertRule draft) {
+        validate(draft);
+        // 强制关闭：新建与编辑共用同一语义（PRD 06 §3.1）
+        return repository.save(draft.withEnabled(false));
     }
 
     // ── 校验 ─────────────────────────────────────────────────

@@ -31,4 +31,11 @@ public class StoredCardReferences implements CardReferences {
                         && parser.parse(card.getFormula()).valid()
                         && parser.parse(card.getFormula()).getFormula().referencedStats().contains(required));
     }
+
+    @Override
+    public boolean cardExistsInOrg(long orgId, long cardId) {
+        return dashboards.byOrg(orgId).stream()
+                .flatMap(d -> dashboards.cardsOf(d.getId()).stream())
+                .anyMatch(card -> card.getId() == cardId);
+    }
 }

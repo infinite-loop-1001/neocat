@@ -1,14 +1,18 @@
 package com.neocat.dashboard.api.http.convert;
 
 import com.google.common.collect.Lists;
+import com.neocat.common.error.ErrorCode;
+import com.neocat.common.error.exception.ValidationException;
 import com.neocat.dashboard.domain.card.*;
 import com.neocat.dashboard.domain.dashboard.Dashboard;
 import com.neocat.dashboard.domain.formula.FormulaParser;
 
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 
+import org.apache.commons.collections4.CollectionUtils;
 import org.apache.commons.collections4.ListUtils;
 import org.mapstruct.Mapper;
 import org.mapstruct.Mapping;
@@ -35,10 +39,31 @@ public interface DashboardConvert {
     DashboardResponse dashboard(Dashboard dashboard);
 
     default Card card(CardDraft draft, long dashboardId) {
-        // 保留原入口行为：阈值线暂不参与保存或告警，不能借规范重构改变产品语义。
-        return Card.withoutThresholds(0, dashboardId, draft.getService(), draft.getTargetKind(), draft.getTargetType(),
+        return new Card(0, dashboardId, draft.getService(), draft.getTargetKind(), draft.getTargetType(),
                 draft.getTargetName(), draft.getMetricLabels(), Lists.newArrayList(), draft.getFormula(),
-                Objects.isNull(draft.getTimeRange()) ? "RECENT_24H" : draft.getTimeRange(), 0);
+                Objects.isNull(draft.getTimeRange()) ? "RECENT_24H" : draft.getTimeRange(), 0,
+                toThresholdLines(draft.getThresholdLines()));
+    }
+
+    default List<ThresholdLine> toThresholdLines(List<Threshold> lines) {
+        if (CollectionUtils.isEmpty(lines)) {
+            return Lists.newArrayList();
+        }
+        return lines.stream().map(this::toThresholdLine).toList();
+    }
+
+    default ThresholdLine toThresholdLine(Threshold line) {
+        if (Objects.isNull(line) || Objects.isNull(line.getDirection()) || line.getDirection().isBlank()
+                || Objects.isNull(line.getValue())) {
+            throw new ValidationException(ErrorCode.INVALID_PARAM, "阈值线方向与数值不能为空");
+        }
+        try {
+            return new ThresholdLine(
+                    ThresholdDirection.valueOf(line.getDirection().trim().toUpperCase(Locale.ROOT)),
+                    line.getValue());
+        } catch (IllegalArgumentException e) {
+            throw new ValidationException(ErrorCode.INVALID_PARAM, "不支持的阈值线方向：" + line.getDirection());
+        }
     }
 
     @Mapping(target = "unit", expression = "java(formulaUnit(card))")

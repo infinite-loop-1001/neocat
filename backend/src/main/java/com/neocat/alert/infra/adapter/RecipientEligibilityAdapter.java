@@ -3,6 +3,7 @@ package com.neocat.alert.infra.adapter;
 import com.neocat.alert.domain.gateway.RecipientGateway;
 import com.neocat.identity.api.internal.AccountDirectory;
 import com.neocat.organization.api.internal.OrganizationAccess;
+import java.util.Set;
 import org.springframework.stereotype.Component;
 
 @Component
@@ -22,5 +23,9 @@ public class RecipientEligibilityAdapter implements RecipientGateway {
     @Override
     public boolean isEffectiveMember(String userAccount, long orgId) {
         return organizations.isEffectiveMember(userAccount, orgId);
+    }
+    @Override
+    public Set<Long> effectiveLeaves(String userAccount) {
+        return organizations.effectiveLeaves(userAccount);
     }
 }

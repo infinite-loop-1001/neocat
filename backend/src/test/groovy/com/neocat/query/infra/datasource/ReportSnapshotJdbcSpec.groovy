@@ -47,7 +47,7 @@ class ReportSnapshotJdbcSpec extends Specification {
         verify(statement).setString(15, 'all'); true
     }
 
-    def "sink 带同一来源递增版本，迁移不存在的列与应用写入对齐"() {
+    def "sink 带同一来源递增版本，初始化脚本列与应用写入对齐"() {
         given:
         def ds = mock(DataSource)
         def connection = mock(Connection)
@@ -74,11 +74,11 @@ class ReportSnapshotJdbcSpec extends Specification {
         def versions = ArgumentCaptor.forClass(Long)
         verify(statement,times(2)).setObject(eq(21),versions.capture()); true
         versions.allValues == [1L,2L]
-        def migration = new File('../docs/neocat-technical-design/migrations/2026-10-02-metric-heartbeat.sql').text
-        migration.contains('value_count UInt64')
-        migration.contains("value_last_time Nullable(DateTime64(3, 'UTC'))")
-        migration.contains('snapshot_source String')
-        migration.contains('nc_metric_label_metadata')
+        def schema = new File('../docs/neocat-technical-design/06-clickhouse-schema.sql').text.replaceAll(/\s+/, ' ')
+        schema.contains('value_count UInt64')
+        schema.contains("value_last_time Nullable(DateTime64(3, 'UTC'))")
+        schema.contains('snapshot_source String')
+        schema.contains('nc_metric_label_metadata')
     }
 
     def "JDBC 读行保留合法零及最后事件时间，旧 null 不变为零"() {

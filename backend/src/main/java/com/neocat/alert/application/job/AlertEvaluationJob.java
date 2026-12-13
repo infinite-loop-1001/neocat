@@ -12,7 +12,7 @@ import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
 import java.util.List;
-import java.util.Map;
+import java.util.Objects;
 
 /**
  * 告警分钟判定调度（PRD 06 §5、§11，链路 30）。
@@ -73,16 +73,27 @@ public class AlertEvaluationJob {
     private void evaluateAt(Long minuteEpochMillis) {
         List<AlertRule> alertRules = alertRuleRepository.enabledRules();
         for (AlertRule rule : alertRules) {
+            if (rule.isInvalid()) {
+                continue;
+            }
             try {
-                // todo: 查询告警规则的最新游标 (查询规则: 查询当前规则 id 下, 最新未被删除的 cursor)
-                AlertEvalCursor evalCursor = new AlertEvalCursor();
+                AlertEvalCursor existing = alertRuleRepository.findAlertEvalCursor(rule.getId());
+                AlertEvalCursor evalCursor = Objects.nonNull(existing)
+                        ? existing
+                        : AlertEvalCursor.empty(rule.getId(), minuteEpochMillis);
+                if (Objects.nonNull(evalCursor.getLastEvaluatedMinute())
+                        && minuteEpochMillis <= evalCursor.getLastEvaluatedMinute()) {
+                    continue;
+                }
                 var result = alertEngine.onMinute(rule, evalCursor, minuteEpochMillis);
-                if (result.isTriggered()) {
+                if (Objects.nonNull(result) && Objects.nonNull(result.getCursor())) {
+                    alertRuleRepository.saveAlertEvalCursor(result.getCursor());
+                }
+                if (Objects.nonNull(result) && result.isTriggered()) {
                     log.info("规则 {}（{}）在 {} 触发", rule.getName(), rule.getId(), minuteEpochMillis);
                 }
             } catch (Throwable t) {
                 // 单条规则失败不影响其他规则
-                // todo: 细化异常场景
                 log.warn("规则 {} 判定失败，已跳过本次", rule.getId(), t);
             }
         }

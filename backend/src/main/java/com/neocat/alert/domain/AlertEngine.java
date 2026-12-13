@@ -71,7 +71,7 @@ public class AlertEngine {
         }
 
         // 基线之前的点不参与窗口
-        if (curMinute < cursor.getBaselineAt()) {
+        if (Objects.isNull(cursor.getBaselineAt()) || curMinute < cursor.getBaselineAt()) {
             return new EvaluationResult(false, cursor);
         }
 
@@ -81,7 +81,9 @@ public class AlertEngine {
 
         AlertEvalCursor curEvalCursor = AlertEvalCursor.of(rule.getId(), cursor.getBaselineAt(), curMinute);
 
-        if (evalTimePoints.size() < window) {
+        // 窗口内的所有分钟点都必须在基线时刻及之后，不能借用启用/编辑/补人前的历史点填满窗口（PRD 06 §3.2、§9）
+        if (evalTimePoints.size() < window
+                || evalTimePoints.stream().anyMatch(point -> point < cursor.getBaselineAt())) {
             return new EvaluationResult(false, curEvalCursor);
         }
 

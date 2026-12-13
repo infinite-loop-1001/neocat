@@ -49,10 +49,14 @@ class PlatformReadServiceSpec extends Specification {
     def 'enabled flag without any actual channel configuration cannot be selected'() {
         given:
         def channels = Stub(ChannelConfigRepository) {
-            findAll() >> [new ChannelConfig(ChannelType.EMAIL, true, null)]
+            findAll() >> [new ChannelConfig(ChannelType.EMAIL, true, null),
+                          new ChannelConfig(ChannelType.TELEGRAM, true, '{"botToken":"t","chatId":"1"}')]
         }
+        def service = new PlatformReadService(Stub(PlatformProfileRepository), channels)
 
         expect:
-        !new PlatformReadService(Stub(PlatformProfileRepository), channels).channelEnabled('EMAIL')
+        !service.channelEnabled('EMAIL')
+        service.channelEnabled('TELEGRAM')
+        !service.channelEnabled('UNKNOWN')
     }
 }

@@ -160,7 +160,7 @@ class WindowSpec extends Specification {
         recovered.isTriggered()
     }
 
-    def '当前实现仍用基线之前的历史点填满窗口'() {
+    def '基线之前的历史点不能用来填满窗口'() {
         given:
         def r = rule(3)
         (1..3).each { putSatisfied(T - it * MINUTE) }
@@ -170,21 +170,27 @@ class WindowSpec extends Specification {
         def res = engine.onMinute(r, AlertEvalCursor.empty(1L, T), T)
 
         then:
-        res.isTriggered()
-        published.size() == 1
+        !res.isTriggered()
+        published.isEmpty()
     }
 
-    def '启用当分钟即可用基线之前的满足点触发'() {
+    def '启用后必须累计满 X 个不早于基线的完整分钟点才触发'() {
         given:
         def r = rule(3)
         (1..10).each { putSatisfied(T - it * MINUTE) }
         (0..2).each { putSatisfied(T + it * MINUTE) }
+        def baseline = AlertEvalCursor.empty(1L, T)
 
         when:
-        def first = engine.onMinute(r, AlertEvalCursor.empty(1L, T), T)
+        def first = engine.onMinute(r, baseline, T)
+        def second = engine.onMinute(r, first.getCursor(), T + MINUTE)
+        def third = engine.onMinute(r, second.getCursor(), T + 2 * MINUTE)
 
         then:
-        first.isTriggered()
+        !first.isTriggered()
+        !second.isTriggered()
+        third.isTriggered()
+        published.size() == 1
     }
 
     def '早于基线的分钟被忽略且不推进游标'() {
@@ -203,18 +209,19 @@ class WindowSpec extends Specification {
         published.isEmpty()
     }
 
-    def '补人当分钟仍会用基线之前的满足点触发'() {
+    def '补人重建基线后不借用基线之前的满足点触发'() {
         given:
         def r = rule(2)
-        (0..2).each { putSatisfied(T + it * MINUTE) }
+        (0..4).each { putSatisfied(T + it * MINUTE) }
         def afterReplenish = AlertEvalCursor.empty(1L, T + 3 * MINUTE)
-        putSatisfied(T + 3 * MINUTE)
 
         when:
         def first = engine.onMinute(r, afterReplenish, T + 3 * MINUTE)
+        def second = engine.onMinute(r, first.getCursor(), T + 4 * MINUTE)
 
         then:
-        first.isTriggered()
+        !first.isTriggered()
+        second.isTriggered()
     }
 
     def '缺数点使包含它的窗口不满足'() {

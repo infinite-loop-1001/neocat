@@ -8,6 +8,7 @@ import com.neocat.alert.domain.entity.vo.rule.AlertTarget
 import com.neocat.alert.domain.entity.vo.rule.Combinator
 import com.neocat.alert.domain.entity.vo.rule.Comparator
 import com.neocat.alert.domain.entity.vo.rule.Condition
+import com.neocat.alert.domain.repository.AlertRuleRepository
 import com.neocat.query.domain.stat.Stat
 import spock.lang.Specification
 import spock.lang.Unroll
@@ -21,7 +22,13 @@ import static com.neocat.alert.domain.entity.vo.rule.AlertChannel.*
  */
 class AlertRuleSpec extends Specification {
 
-    AlertRuleService service = new AlertRuleService()
+    long seq = 0L
+
+    AlertRuleRepository repository = Stub(AlertRuleRepository) {
+        save(_) >> { AlertRule r -> r.getId() == 0 ? r.withId(++seq) : r }
+    }
+
+    AlertRuleService service = new AlertRuleService(repository)
 
     def target() {
         return AlertTarget.rawMetric("order", "TRANSACTION", "URL", "POST /orders")
@@ -41,6 +48,7 @@ class AlertRuleSpec extends Specification {
                 ['keith.ji', 'ada.li'], [EMAIL]))
 
         then:
+        rule.getId() > 0L
         !rule.isEnabled()
         !rule.isInvalid()
         !AlertRule.declaredFields*.name.contains('stateSince')
@@ -225,9 +233,9 @@ class AlertRuleSpec extends Specification {
 
     // ── 通道 ─────────────────────────────────────────────────
 
-    def "一期通道只有邮件、钉钉、飞书"() {
+    def "外部通道为邮件、钉钉、飞书与 Telegram"() {
         expect:
-        AlertChannel.values()*.name() as Set == ["EMAIL", "DINGTALK", "FEISHU"] as Set
+        AlertChannel.values()*.name() as Set == ["EMAIL", "DINGTALK", "FEISHU", "TELEGRAM"] as Set
     }
 
     def "站内预告警不是通道：枚举中不存在 INBOX 或 SITE"() {

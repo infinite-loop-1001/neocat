@@ -8,7 +8,7 @@ import io.swagger.v3.oas.annotations.media.Schema;
 @Getter
 @AllArgsConstructor
 public class ChannelResponse {
-    @Schema(description = "通道名：EMAIL | DINGTALK | FEISHU")
+    @Schema(description = "通道名：EMAIL | DINGTALK | FEISHU | TELEGRAM")
     private final String channel;
 
     @Schema(description = "当前是否可投递")

@@ -8,7 +8,7 @@
 --   - 删除叶子：organization 服务按序清理资源投影 → 成员 → 有效叶子 → 节点本身；
 --   - 删除大盘：按 阈值线 → 卡片 → 大盘 顺序删除；
 --   - 删除卡片：先删阈值线；
---   - 删除规则：按 条件 → 收件人 → 窗口状态 → 规则 顺序删除。
+--   - 删除规则：按 条件 → 收件人 → 判定游标 → 规则 顺序删除。
 -- 因此**删除路径不能只删父行**，否则会留下悬挂引用；对应删除用例见
 -- docs/development/integration-test-runbook.md 的悬挂查询判据。
 -- ============================================================================
@@ -50,13 +50,13 @@ CREATE TABLE nc_platform_profile
 CREATE TABLE nc_channel_config
 (
     id          BIGINT      NOT NULL AUTO_INCREMENT,
-    channel     VARCHAR(16) NOT NULL COMMENT 'EMAIL / DINGTALK / FEISHU',
+    channel     VARCHAR(16) NOT NULL COMMENT 'EMAIL / DINGTALK / FEISHU / TELEGRAM',
     enabled     TINYINT(1)  NOT NULL DEFAULT 0 COMMENT '未启用的通道不可在告警规则中选择',
     config_json JSON        NULL COMMENT 'SMTP/Webhook 等凭据（一期明文 JSON，不入代码库）',
     updated_at  DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3) ON UPDATE CURRENT_TIMESTAMP(3),
     PRIMARY KEY (id),
     UNIQUE KEY uk_nc_channel_config_channel (channel)
-) ENGINE = InnoDB COMMENT = '通知通道配置（PRD 一期：邮件/钉钉/飞书，初始为空）';
+) ENGINE = InnoDB COMMENT = '通知通道配置（邮件/钉钉/飞书/Telegram，初始为空）';
 
 -- ============================================================================
 -- 1. identity：账号、角色、会话、访问历史
@@ -213,7 +213,7 @@ CREATE TABLE nc_card_threshold_line
 ) ENGINE = InnoDB COMMENT = '阈值线：纯视觉，不自动改变关联告警规则的比较阈值';
 
 -- ============================================================================
--- 5. alert：规则、条件、收件人、窗口状态
+-- 5. alert：规则、条件、收件人、判定游标
 -- ============================================================================
 
 CREATE TABLE nc_alert_rule
@@ -265,7 +265,7 @@ CREATE TABLE nc_alert_recipient
     id           BIGINT      NOT NULL AUTO_INCREMENT,
     rule_id      BIGINT      NOT NULL,
     user_account VARCHAR(64) NOT NULL COMMENT '账号标识（登录名）',
-    channel      VARCHAR(16) NOT NULL COMMENT 'EMAIL / DINGTALK / FEISHU',
+    channel      VARCHAR(16) NOT NULL COMMENT 'EMAIL / DINGTALK / FEISHU / TELEGRAM',
     PRIMARY KEY (id),
     UNIQUE KEY uk_nc_alert_recipient_rule_account_channel (rule_id, user_account, channel),
     KEY idx_nc_alert_recipient_account (user_account)
@@ -297,26 +297,6 @@ CREATE TABLE nc_org_resource
     UNIQUE KEY uk_nc_org_resource_org_kind_resource (org_id, resource_kind, resource_id)
 ) ENGINE = InnoDB COMMENT = 'Organization resource projection';
 
--- Reconcile existing installations on migration; the table is empty for new installs.
-# INSERT INTO nc_org_resource (org_id, resource_kind, resource_id, name, card_count)
-# SELECT d.org_id, 'DASHBOARD', d.id, d.name, COUNT(c.id)
-# FROM nc_dashboard d
-#          LEFT JOIN nc_card c ON c.dashboard_id = d.id
-# GROUP BY d.org_id, d.id, d.name
-# ON DUPLICATE KEY
-#     UPDATE name       =
-#                VALUES(name),
-#            card_count =
-#                VALUES(card_count);
-#
-# INSERT INTO nc_org_resource (org_id, resource_kind, resource_id, name)
-# SELECT org_id, 'ALERT_RULE', id, ''
-# FROM nc_alert_rule
-# WHERE org_id IS NOT NULL
-# ON DUPLICATE KEY
-#     UPDATE resource_id =
-#                VALUES(resource_id);
-
 -- 初始化数据
 -- ============================================================================
 
@@ -328,11 +308,12 @@ VALUES (1, 0, 'Asia/Shanghai', 1000, 100, 1000, 50)
 ON DUPLICATE KEY
     UPDATE id = id;
 
--- 6.2 通道：初始为空（PRD 要求"空的邮件、钉钉、飞书通道配置"）
+-- 6.2 通道：初始为空（邮件、钉钉、飞书、Telegram 通道配置）
 INSERT INTO nc_channel_config (channel, enabled, config_json)
 VALUES ('EMAIL', 0, NULL),
        ('DINGTALK', 0, NULL),
-       ('FEISHU', 0, NULL)
+       ('FEISHU', 0, NULL),
+       ('TELEGRAM', 0, NULL)
 ON DUPLICATE KEY
     UPDATE channel = channel;
 

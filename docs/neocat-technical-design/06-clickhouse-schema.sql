@@ -372,65 +372,65 @@ SETTINGS index_granularity = 8192;
 -- 10.1 桶内分位：先合并分布数组，再在应用层（Java）按累计权重估算分位。
 --      查询只负责把 16 段分布逐段相加后取回；禁止平均子桶分位。
 --      参数：{service} {type} {name} {from} {to}
-SELECT
-    minute,
-    sum(count)                                     AS hits,
-    sum(fail_count)                                AS failures,
-    if(sum(count) = 0, NULL, sum(duration_sum) / sum(count))   AS avg_duration,
-    if(sum(count) = 0, NULL, sum(fail_count) / sum(count))     AS failure_rate,
-    sum(count) / sum(covered_seconds)                           AS qps,
-    arrayMap(i -> sum(arrayElement(distribution, i)), range(1, 17)) AS merged_distribution
-FROM neocat.nc_minute_bucket
-WHERE service = {service:String}
-  AND kind = 'TRANSACTION' AND type = {type:String} AND name = {name:String}
-  AND instance = 'all'
-  AND minute >= {from:DateTime} AND minute < {to:DateTime}
-GROUP BY minute
-ORDER BY minute;
+-- SELECT
+--     minute,
+--     sum(count)                                     AS hits,
+--     sum(fail_count)                                AS failures,
+--     if(sum(count) = 0, NULL, sum(duration_sum) / sum(count))   AS avg_duration,
+--     if(sum(count) = 0, NULL, sum(fail_count) / sum(count))     AS failure_rate,
+--     sum(count) / sum(covered_seconds)                           AS qps,
+--     arrayMap(i -> sum(arrayElement(distribution, i)), range(1, 17)) AS merged_distribution
+-- FROM neocat.nc_minute_bucket
+-- WHERE service = {service:String}
+--   AND kind = 'TRANSACTION' AND type = {type:String} AND name = {name:String}
+--   AND instance = 'all'
+--   AND minute >= {from:DateTime} AND minute < {to:DateTime}
+-- GROUP BY minute
+-- ORDER BY minute;
 
--- 10.1.1 分位由应用层 com.neocat.core.report.DurationDistribution#percentile 计算：
+-- 10.1.1 分位由应用层 com.neocat.analysis.domain.bucket.DurationDistribution#percentile 计算：
 --        对数分箱第 i 段覆盖 [2^i, 2^(i+1)) ms（i = 0..15，即 1ms–65536ms），
 --        段内按累计权重线性插值。该实现有 Spock 单测覆盖，不依赖 ClickHouse 版本能力。
 
 -- 10.2 范围 QPS（CAT 口径）：分子为范围内总次数，分母为该报表实际覆盖秒数
 --      当前小时：coveredSeconds = 整点至 now 的秒数；完整历史小时：3600；其他：实际覆盖
-SELECT
-    sum(count)                                    AS hits,
-    if(sum(count) = 0, NULL, sum(duration_sum) / sum(count)) AS avg_duration,
-    sum(count) / {coveredSeconds:UInt32}          AS qps_cat_semantics
-FROM neocat.nc_minute_bucket
-WHERE service = {service:String} AND kind = 'TRANSACTION'
-  AND minute >= {from:DateTime} AND minute < {to:DateTime};
+-- SELECT
+--     sum(count)                                    AS hits,
+--     if(sum(count) = 0, NULL, sum(duration_sum) / sum(count)) AS avg_duration,
+--     sum(count) / {coveredSeconds:UInt32}          AS qps_cat_semantics
+-- FROM neocat.nc_minute_bucket
+-- WHERE service = {service:String} AND kind = 'TRANSACTION'
+--   AND minute >= {from:DateTime} AND minute < {to:DateTime};
 
 -- 10.3 Metric 具体序列在某小时被并入 other 时返回缺口（不得用 other 值冒充）
-SELECT labels, promoted, report_count
-FROM neocat.nc_metric_hour_rank
-WHERE service = {service:String} AND hour = {hour:DateTime}
-  AND metric_name = {metric:String} AND labels = {labels:String};
+-- SELECT labels, promoted, report_count
+-- FROM neocat.nc_metric_hour_rank
+-- WHERE service = {service:String} AND hour = {hour:DateTime}
+--   AND metric_name = {metric:String} AND labels = {labels:String};
 
 -- 10.4 依赖上下游（含下游树缺失的边仍计入，因为依赖来自调用方观测）
-SELECT type AS downstream_service, sum(count) AS calls, sum(fail_count) AS failures,
-       if(sum(count) = 0, NULL, sum(duration_sum) / sum(count)) AS avg_duration
-FROM neocat.nc_minute_bucket
-WHERE kind = 'DEPENDENCY' AND service = {service:String}
-  AND minute >= {from:DateTime} AND minute < {to:DateTime}
-GROUP BY type ORDER BY calls DESC;
+-- SELECT type AS downstream_service, sum(count) AS calls, sum(fail_count) AS failures,
+--        if(sum(count) = 0, NULL, sum(duration_sum) / sum(count)) AS avg_duration
+-- FROM neocat.nc_minute_bucket
+-- WHERE kind = 'DEPENDENCY' AND service = {service:String}
+--   AND minute >= {from:DateTime} AND minute < {to:DateTime}
+-- GROUP BY type ORDER BY calls DESC;
 
 -- 10.5 服务目录：当前类型 + 当前范围有数据的服务（动态过滤，无数据不展示）
-SELECT DISTINCT service
-FROM neocat.nc_minute_bucket
-WHERE kind = {kind:String} AND minute >= {from:DateTime} AND minute < {to:DateTime}
-  AND quality IN ('OK', 'ZERO');
+-- SELECT DISTINCT service
+-- FROM neocat.nc_minute_bucket
+-- WHERE kind = {kind:String} AND minute >= {from:DateTime} AND minute < {to:DateTime}
+--   AND quality IN ('OK', 'ZERO');
 
 -- 10.6 机器视图 TopN + other 对账（数量类/速率类应与总量一致）
-SELECT
-    if(row_number() OVER (ORDER BY sum(count) DESC) <= {topN:UInt32}, instance, 'other') AS bucket_instance,
-    sum(count) AS hits
-FROM neocat.nc_minute_bucket
-WHERE service = {service:String} AND kind = 'TRANSACTION' AND instance != 'all'
-  AND minute >= {from:DateTime} AND minute < {to:DateTime}
-GROUP BY instance, bucket_instance
-ORDER BY hits DESC;
+-- SELECT
+--     if(row_number() OVER (ORDER BY sum(count) DESC) <= {topN:UInt32}, instance, 'other') AS bucket_instance,
+--     sum(count) AS hits
+-- FROM neocat.nc_minute_bucket
+-- WHERE service = {service:String} AND kind = 'TRANSACTION' AND instance != 'all'
+--   AND minute >= {from:DateTime} AND minute < {to:DateTime}
+-- GROUP BY instance, bucket_instance
+-- ORDER BY hits DESC;
 
 -- ============================================================================
 -- 11. 人工自检

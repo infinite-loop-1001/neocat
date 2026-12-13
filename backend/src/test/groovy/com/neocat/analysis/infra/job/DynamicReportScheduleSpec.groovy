@@ -62,4 +62,25 @@ class DynamicReportScheduleSpec extends Specification {
         2 * scheduler.flushCompletedMinute(_) >> { throw new IllegalStateException('write failed') } >> 1
         1 * scheduler.refreshLateHours(_, 2)
     }
+
+    def "定期滚动按平台固定时区触发且每周期仅执行一次"() {
+        given:
+        def scheduler = Mock(ReportScheduler)
+        // 2026-10-04T16:16:00Z = Asia/Shanghai 2026-10-05 00:16 (周一，满足整点:02、日:05、周:10、月:15；未到 02:00 不触发清理)
+        TimeProvider.clock = Clock.fixed(Instant.parse('2026-10-04T16:16:00Z'), ZoneOffset.UTC)
+        def job = new ReportSchedulerJob(scheduler, Mock(ReportBucketSinkPort), Mock(MinuteBucketReader),
+                { ZoneId.of('Asia/Shanghai') })
+
+        when:
+        job.tickPeriodicRollups()
+        job.tickPeriodicRollups()
+
+        then:
+        1 * scheduler.rollupCompletedHour(_, false) >> 1
+        1 * scheduler.refreshLateHours(_, _)
+        2 * scheduler.rollupCompletedDay(_) >> 1
+        1 * scheduler.rollupCompletedWeek(_) >> 1
+        1 * scheduler.rollupCompletedMonth(_) >> 1
+        0 * scheduler.evictExpired(_, _, _, _)
+    }
 }

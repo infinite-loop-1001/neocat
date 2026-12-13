@@ -1,12 +1,12 @@
 # NeoCat 全功能集成测试操作手册（待现场执行）
 
-> 范围：`docs/neocat-technical-design/00-scope-and-traceability.md` 的 32 条链路，加上真实 Spring 装配、MySQL/ClickHouse 往返、Apollo 失败启动、权限/事务/故障边界。此文档**不是已通过报告**；每条用例在真实环境执行后填入结果和证据。先读 [中间件异机部署文档](middleware-docker-deployment.md)。当前生产通知适配器 `UnsupportedExternalNotifier` 会抛异常；邮件/钉钉/飞书只能验逐通道失败记录，不能验“已投递”。
+> 范围：`docs/neocat-technical-design/00-scope-and-traceability.md` 的 32 条链路，加上真实 Spring 装配、MySQL/ClickHouse 往返、Apollo 失败启动、权限/事务/故障边界。此文档**不是已通过报告**；每条用例在真实环境执行后填入结果和证据。先读 [中间件异机部署文档](middleware-docker-deployment.md)。外部通知已支持邮件（SMTP）、钉钉、飞书与 Telegram 平台级配置及管理员连通性测试，真实送达需在授权隔离测试接收端验证。
 
 ## 1. 执行台账与门槛
 
-在**隔离测试库**执行；生产已有库不得重放新库 SQL。记录：执行日期/人、应用版本/构建产物校验和、JDK/Node/MySQL/ClickHouse/Apollo 版本、中间件内网地址、Spring/前端启动命令、Apollo 发布版本、库备份位置（不记录密码）、平台时区、每项 PASS/FAIL/BLOCKED/NOT_RUN + 证据链接。失败时记 HTTP 状态、JSON `code` 或 Protobuf 响应、脱敏日志、相关 SQL 查询及时间戳；**不能把接口返回 202 当作后续分析成功**。
+在**隔离测试库**执行。记录：执行日期/人、应用版本/构建产物校验和、JDK/Node/MySQL/ClickHouse/Apollo 版本、中间件内网地址、Spring/前端启动命令、Apollo 发布版本、库备份位置（不记录密码）、平台时区、每项 PASS/FAIL/BLOCKED/NOT_RUN + 证据链接。失败时记 HTTP 状态、JSON `code` 或 Protobuf 响应、脱敏日志、相关 SQL 查询及时间戳；**不能把接口返回 202 当作后续分析成功**。
 
-前置：中间件按部署文档完成（新库十一张 ClickHouse 表，含 `nc_metric_label_metadata`；已有库须在副本演练、备份并审批执行 `migrations/2026-10-02-metric-heartbeat.sql`，见部署文档 §2.1；MySQL 全新 schema 或经验证迁移；Apollo 已发布完整 `application`），应用机能访问 Apollo Meta 返回的 Config URL、MySQL 3306、ClickHouse HTTP 8123。JDK 17+、Maven、Node、npm、`protoc`、`curl`、`jq`、MySQL/ClickHouse 查询客户端可用；使用项目当前 Java 版本以 `pom.xml` 为准。执行数据库只读核查：
+前置：中间件按部署文档完成（ClickHouse 按 `docs/neocat-technical-design/06-clickhouse-schema.sql` 初始化 11 张表，含 `nc_metric_label_metadata`；MySQL 按 `docs/neocat-technical-design/05-mysql-schema.sql` 初始化 19 张表；Apollo 已发布完整 `application`），应用机能访问 Apollo Meta 返回的 Config URL、MySQL 3306、ClickHouse HTTP 8123。JDK 17+、Maven、Node、npm、`protoc`、`curl`、`jq`、MySQL/ClickHouse 查询客户端可用；使用项目当前 Java 版本以 `pom.xml` 为准。执行数据库只读核查：
 
 ```bash
 mysql -h <MYSQL_HOST> -u <NEOCAT_USER> -p neocat -e 'SELECT initialized,timezone FROM nc_platform_profile; SHOW TABLES;'
@@ -76,7 +76,7 @@ curl -fsS -b "$COOKIE_JAR" "$BASE/api/orgs/mine" | jq .
 
 | ID / 追溯链路 | 操作（在隔离环境） | 通过标准与应保存的证据 |
 |---|---|---|
-| T01 / 1 初始化 | 查 `/api/platform/init-status`；首次 POST `/api/platform/initialize`；再调用一次；登录超管，查 `/api/platform`、MySQL `nc_platform_profile/nc_account/nc_channel_config`。 | 首次成功且固定时区、三个通道初始关闭；重复初始化拒绝；MySQL 仅一份平台记录且超管 BCrypt 密码散列。记录 HTTP/SQL。 |
+| T01 / 1 初始化 | 查 `/api/platform/init-status`；首次 POST `/api/platform/initialize`；再调用一次；登录超管，查 `/api/platform`、MySQL `nc_platform_profile/nc_account/nc_channel_config`。 | 首次成功且固定时区、四个通道（EMAIL/DINGTALK/FEISHU/TELEGRAM）初始关闭；重复初始化拒绝；MySQL 仅一份平台记录且超管 BCrypt 密码散列。记录 HTTP/SQL。 |
 | T02 / 2 建号 | 超管 POST `/api/users` 创建普通用户；重复用户名、短密码各试一次；用新用户登录并查列表。 | 创建为 USER、强制改密；重复/短密码拒绝且账户数不变；普通用户访问 `/api/users` 为 403。 |
 | T03 / 3 登录 | 匿名 `/api/me`，错误用户名和错误口令，正确登录，两会话、登出其中之一；查 `nc_session` 的到期/续期。 | 匿名 401；错误凭据不泄露用户存在性；正确登录 Set-Cookie `NC_SESSION` HttpOnly、Path=/，另一个会话不受单会话登出影响；有效请求滑动续期。 |
 | T04 / 4 重置 | 管理员 POST `/api/users/{id}/password/reset`；旧 Cookie 访问、旧密码登录、新密码登录并尝试普通接口，再 POST `/api/me/password`。 | 旧会话吊销、旧密码失效；新登录只允许改密/登出/查自身，改密后可正常访问；SQL 中仅密码散列。 |
@@ -86,8 +86,8 @@ curl -fsS -b "$COOKIE_JAR" "$BASE/api/orgs/mine" | jq .
 | T08 / 8 管成员 | 根添加用户后 GET `/api/orgs/mine`，叶直加/移除成员、再移除根成员；另一用户/管理员（非成员）访问 `/api/dashboards?orgId=...`。 | 继承直系 + 祖先，即时撤权；管理员无组织资源旁路；`nc_org_member/nc_effective_leaf` 与访问一致。 |
 | T09 / 9 改拓扑 | 叶子无资源时新建子节点；另在有大盘/组织告警的叶子下尝试新建；重命名并查看预览。 | 无资源可改为非叶；有资源拒绝且拓扑不变；`nc_org_resource` 与源表一致，任何不一致都拒绝放行。 |
 | T10 / 10 删叶 | 对有大盘/卡片/组织告警的叶子 GET `/api/orgs/{id}/deletion-preview`；错误 confirmName、非叶删除、正确 `DELETE ...?confirmName=`。 | 预览计数与源表相同；前两种拒绝且无副作用；正确删除原子清理资源/投影/成员，其他组织不受影响；事务失败注入见 T34。 |
-| T11 / 11 本地上报 | `client-java` 用内置 `HttpMessageSender`（或 `NeoCat.create(config)`）发送 v1 树；也可按 §4 `protoc` 生成二进制手工发送。 | HTTP 202 Protobuf ACCEPTED 仅代表受理；随后查 `nc_service/nc_instance`、ClickHouse 落库及报表。当前独立令牌上报路径受鉴权冲突阻断（服务端尚未校验 `X-NC-Token`）；SDK 停机 flush / 发送失败不抛业务异常已有单测，仍需在真实后端下复验。 |
-| T12 / 12 校验 | 带有效登录 Cookie 分别请求空树、错误版本、坏 Protobuf、无效字段/超大小/节点数；另以无 Cookie、仅错/正确 `X-NC-Token` 发送。 | 已鉴权请求的格式/容量错误按 HTTP 400 等状态返回 Protobuf `REJECTED` 与错误码，不能写入报表；当前 Controller 未读取令牌，无 Cookie 的请求预计被会话拦截并返回 **401 JSON**，不是 ingest Protobuf；若被放行则记录安全缺陷，不判令牌验证通过。 |
+| T11 / 11 本地上报 | `client-java` 用内置 `HttpMessageSender`（或 `NeoCat.create(config)`）携带 `X-NC-Token` 发送 v1 树；也可按 §4 `protoc` 生成二进制手工发送。 | HTTP 202 Protobuf ACCEPTED 仅代表受理；随后查 `nc_service/nc_instance`、ClickHouse 落库及报表。验证 `/api/v1/ingest` 不依赖浏览器会话 Cookie，且 SDK 停机 flush / 发送失败不抛业务异常。 |
+| T12 / 12 校验 | 带合法 `X-NC-Token` 分别请求空树、错误版本、坏 Protobuf、无效字段/超大小/节点数；另以错误/缺失 `X-NC-Token` 发送。 | 合法令牌下的格式/容量错误按 HTTP 400 等状态返回 Protobuf `REJECTED` 与错误码，不能写入报表；缺失或错误 `X-NC-Token` 返回 401 拒绝。 |
 | T13 / 13 发现 | 首报新服务/实例，用 `/api/services?kind=TRANSACTION&range=RECENT_1H` 及 `/api/services/{service}/instances?...`，核查 `nc_service/nc_instance`。 | 身份校验通过即发现；目录按范围/类型仅显示有数据项。异步报表需等完整分钟/实际数据落库后再判断筛选。 |
 | T14 / 14 幂等 | 相同 `message_id`/相同内容重复报，再用相同 ID 改耗时发送；查 ClickHouse `nc_quality_event` 与聚合。 | 同内容 `DUPLICATE`，数量不增加；异内容 409 `REJECTED`/ID_CONFLICT 并有质量事件。重启后幂等窗口语义另行核验，不能声称永久去重。 |
 | T15 / 15 过载 | 在专用实例将 Apollo `neocat.ingest.queue.capacity` 调小（记录发布版本），并发突发上传；查 `/api/v1/ingest/stats`、目录和质量表；还原配置。 | 若实际触发队列满：202 `DROPPED`、丢弃计数增、仍发现服务；未触发则记 BLOCKED/重试并记载压力参数，绝不臆测。 |
@@ -100,12 +100,12 @@ curl -fsS -b "$COOKIE_JAR" "$BASE/api/orgs/mine" | jq .
 | T22 / 22 依赖 | 发带 `remote_call.downstream_service` 的上游树，再分别有/无下游树；查 `/api/reports/dependency/downstream` 与 `/upstream`、Trace。 | 边统计不依赖下游树是否存在；缺失在 Trace 显示，两个方向及耗时/失败与事实表一致。 |
 | T23 / 23 时间留存 | `/api/reports/series` 比较 RECENT_1H、TODAY、THIS_WEEK、HOUR/DAY/WEEK/MONTH、`bucket`、`mom` 与实例集合；跨整点重启。 | `bucketStart/end` 左闭右开、partial/coveredSeconds、`quality=NO_DATA` 时 value=null，QPS 当前小时用已覆盖秒数；分位先合并分布；小时、日周月滚动及 TTL 在实际时间/受控时钟下验证；不能通过直接删历史代替 TTL 验证。 |
 | T24 / 24 创建大盘 | 成员 POST `/api/dashboards` `{"orgId":<leafId>,"name":"it-board"}`；列表/改名；非叶、非成员、管理员无成员各试。 | 201，MySQL `nc_dashboard` 和 `nc_org_resource` 同步；拒绝分支不留下投影，查询权限准确。 |
-| T25 / 25 卡片 | POST `/api/dashboards/{id}/cards` 以 §5 草稿创建；改公式/阈值线，读 `/api/cards?dashboardId=`、`/api/cards/{id}/series`、删除。 | 合法公式单位一致；非法单位/除零/缺数分别被拒或显示不同 outcome；卡片序列的 `isUndefined` 必须为数组，无除零时为 `[]`，有除零时含 `bucketStart` 与 `reason: DIVIDE_BY_ZERO`，不输出旧 `undefined` 键；缺数继续进入 `gaps`，两类点值保持 null；阈值线只是展示。当前 `DashboardController.CardDraft.toCard()` 使用 `Card.withoutThresholds`，**可能丢弃请求里的阈值线**，必须真实读回，不可据接口 201 判通过；卡片和投影 card_count 同步。 |
-| T26 / 26 服务告警 | GET `/api/alerts/channels`，启用平台通道后，POST `/api/alerts` 创建 SERVICE/RAW_METRIC 草稿并 GET `/api/alerts?scope=SERVICE`。 | 通道未配置不可选；创建后 `enabled=false`，规则、条件、通道及收件人在 MySQL 往返一致；不能把创建当成已投递。 |
+| T25 / 25 卡片 | POST `/api/dashboards/{id}/cards` 以 §5 草稿创建；改公式/阈值线，读 `/api/cards?dashboardId=`、`/api/cards/{id}/series`、删除。 | 合法公式单位一致；非法单位/除零/缺数分别被拒或显示不同 outcome；卡片序列的 `isUndefined` 必须为数组，无除零时为 `[]`，有除零时含 `bucketStart` 与 `reason: DIVIDE_BY_ZERO`；缺数进入 `gaps`，两类点值保持 null；阈值线真实落库并可读回，且仅作展示不改告警阈值；卡片和投影 `card_count` 同步。 |
+| T26 / 26 服务告警 | GET `/api/alerts/channels`，管理员通过 `PUT /api/platform/channels` 配置凭据并启用通道（并用 `POST /api/platform/channels/{channel}/test` 验通），POST `/api/alerts` 创建 SERVICE/RAW_METRIC 草稿并 GET `/api/alerts?scope=SERVICE`。 | 通道未配置或未启用不可选；`GET /api/platform/channels/configs` 不回显明文密钥；创建后 `enabled=false`，规则、条件、通道及收件人在 MySQL 往返一致。 |
 | T27 / 27 组织告警 | 先建有原始统计项的卡片；GET `/api/dashboards/targets?orgId=...`；用 CARD_RESULT 创建 ORGANIZATION 规则；非成员操作。 | 可选目标为原始项∪卡片结果；非叶/非成员拒绝；源表和投影同步，重启后目标仍正确。 |
 | T28 / 28 预告警 | POST `/api/alerts/preview` 用明确能满足/不满足/缺数的连续完整分钟样本；前后查询规则、窗口、日志。 | 返回三态及 `points[].known/satisfied/missingStat`；不发消息、不新增历史、不改变启停/窗口。 |
-| T29 / 29 启用 | POST `/api/alerts/{id}/enable`，在完整分钟点前后发送样本，再 `/disable`。 | 启用后仅从启用时刻后的完整分钟建 X 点窗口；禁用不触发；检查 `nc_alert_window_state`。 |
-| T30 / 30 运行告警 | X=3，连续 3 个满足点、一个缺数、再次 3 点；测 AND/OR，配置两个通道与收件人，查逐通道日志。 | 第三点才触发，缺数打断；同分钟去重；通知适配器抛不支持异常时逐通道**失败不计成功**，无站内历史；不能声称邮件/钉钉/飞书送达。 |
+| T29 / 29 启用 | POST `/api/alerts/{id}/enable`，在完整分钟点前后发送样本，再 `/disable`。 | 启用后仅从启用时刻后的完整分钟建 X 点窗口；禁用不触发；检查 `nc_alert_eval_cursor`。 |
+| T30 / 30 运行告警 | X=3，连续 3 个满足点、一个缺数、再次 3 点；测 AND/OR，配置多个通道与收件人，核对逐通道日志与授权测试接收端。 | 第三点才触发，缺数打断；同分钟去重；单通道失败只记运行日志且不阻断其他通道，无站内触发历史；无授权外部接收端时真实送达子项单记 BLOCKED。 |
 | T31 / 31 规则变更 | 启用后 POST `/api/alerts/{id}` 编辑；变更卡片目标/删除卡片，读规则与窗口。 | 编辑自动关闭、窗口清零；卡片变更同步目标，卡片删除使关联规则 invalid 但保留配置；其他规则无影响。 |
 | T32 / 32 收件人变化 | 从叶移除成员、禁用用户，观察规则 recipients 与 channels；最后收件人被移除后重新加人。 | 失权/禁用移除对应收件人，规则通道字段不随最后收件人清零，启用但无人仍判定不送；补人重建窗口；重启后数据仍一致。 |
 
@@ -123,8 +123,7 @@ SQL/CALL/URL 在报表各计一次，父耗时包含子耗时，Event 不显示�
 clear 丢弃未完成树、超节点上限整树丢弃、并发线程隔离及 Servlet 真实异步移交/完成。
 Trace payload 与 HTTP span 的 `parentNodeId` 必须读回一致；旧平铺数据不伪造父节点。
 伪造悬空父节点、自引用及环时须整树 REJECTED，不产生报表或原始树。
-此项只扩充 T17，不改变 T11 仍存在的独立令牌鉴权阻断；无真实上报条件时记 BLOCKED，
-不可用离线 Protobuf/Mock 存储规格或默认 mock 页面代替现场验收。
+无真实上报条件时记 BLOCKED，不可用离线 Protobuf/Mock 存储规格或默认 mock 页面代替现场验收。
 
 ### 上报基线
 
@@ -151,13 +150,13 @@ trees {
 EOF
 curl -sS -o /tmp/neocat-it-response.bin -w 'HTTP %{http_code}\n' \
   -X POST "$BASE/api/v1/ingest" -H 'Content-Type: application/x-protobuf' \
-  -b "$COOKIE_JAR" \
+  -H "X-NC-Token: <INGEST_AUTH_TOKEN>" \
   --data-binary @/tmp/neocat-it.bin
 protoc --decode=neocat.ingest.v1.IngestResponse -I proto \
   proto/neocat/ingest/v1/ingest.proto < /tmp/neocat-it-response.bin
 ```
 
-期望 202、`status: ACCEPTED`, `accepted_trees: 1`。**当前 `SessionWebConfiguration` 拦截所有 `/api/**`，包含 `/api/v1/ingest`；`IngestController` 未读取 `X-NC-Token`，因此上述示例使用登录 Cookie。**这与“SDK 用独立令牌上报”的预期不一致：另用无 Cookie、仅带令牌发送，应记为安全/契约阻断项，不能把带 Cookie 的成功视为 SDK 直连通过。Apollo 目前还强制 `auth-token` 非空，但不等于服务端校验它；修复鉴权前 T11 的真实 SDK 直连子项 BLOCKED。勿在共享历史/截图泄露令牌。同一二进制再发用于 T14；ID 冲突必须保持 ID 不变、仅修改字段后重新编码。待完整分钟/刷库后查询（**真实路径是 `/api/reports/series`，不是 `/transaction/series`**）：
+期望 202、`status: ACCEPTED`, `accepted_trees: 1`；`/api/v1/ingest` 独立使用 `X-NC-Token` 鉴权（无需浏览器 Cookie）。另用错误或缺失 `X-NC-Token` 发送，应返回 401。勿在共享历史/截图泄露令牌。同一二进制再发用于 T14；ID 冲突必须保持 ID 不变、仅修改字段后重新编码。待完整分钟/刷库后查询（真实路径为 `/api/reports/series`）：
 
 ```bash
 curl -sS -b "$COOKIE_JAR" \
@@ -174,7 +173,7 @@ curl -sS -b "$COOKIE_JAR" \
 {"service":"it-order","targetKind":"TRANSACTION","targetType":"URL","targetName":"GET /it","metricLabels":"","formula":"hits","timeRange":"RECENT_24H","thresholdLines":[]}
 ```
 
-实际 `formula` 与字段组合以 UI 保存生成的请求及 `/api/cards` 响应复核；示例 `HITS` 属当前 `FormulaParser` 可解析统计项，但**不自行直改数据库以制造成功**。服务规则草稿需 `scope=SERVICE`, `target:{kind:"RAW_METRIC",cardId:0,service:"it-order",reportKind:"TRANSACTION",type:"URL",name:"GET /it",formulaStats:[]}`, `conditions:[{stat:"HITS",comparator:"GT",threshold:0}]`, `windowPoints:3`, `combinator:"AND"`, `recipients:["<userAccount>"]`, `channels:["EMAIL"]`；组织规则改 `scope=ORGANIZATION`, `orgId=<leafId>`, `target.kind=CARD_RESULT`, `target.cardId=<cardId>`。通道设置 API `PUT /api/platform/channels` body `{"email":true,"dingtalk":false,"feishu":false}` 当前控制器只写开关、凭据为 null；**开启开关不表示通道能投递**，适配器仍会拒绝真实发送。禁用测试后恢复开关。
+实际 `formula` 与字段组合以 UI 保存生成的请求及 `/api/cards` 响应复核；示例 `HITS` 属当前 `FormulaParser` 可解析统计项，**不自行直改数据库以制造成功**。服务规则草稿需 `scope=SERVICE`, `target:{kind:"RAW_METRIC",cardId:0,service:"it-order",reportKind:"TRANSACTION",type:"URL",name:"GET /it",formulaStats:[]}`, `conditions:[{stat:"HITS",comparator:"GT",threshold:0}]`, `windowPoints:3`, `combinator:"AND"`, `recipients:["<userAccount>"]`, `channels:["FEISHU"]`；组织规则改 `scope=ORGANIZATION`, `orgId=<leafId>`, `target.kind=CARD_RESULT`, `target.cardId=<cardId>`。通道设置 `PUT /api/platform/channels` 同步保存开关与凭据（敏感字段留空保留旧值，启用前校验必填项），管理员可通过 `GET /api/platform/channels/configs` 核对脱敏状态，并通过 `POST /api/platform/channels/{channel}/test` 验通。测试后恢复开关。
 
 以下用例在现场可以直接替换 ID 后执行；先确认当前登录 Cookie 为 `LEAF_ID` 的有效成员（建盘），平台开关需使用管理员 Cookie（切换后不要误用普通成员）。
 
@@ -187,9 +186,12 @@ CARD_ID=$(curl -fsS -b "$COOKIE_JAR" -H 'Content-Type: application/json' \
 curl -fsS -b "$COOKIE_JAR" "$BASE/api/cards?dashboardId=$BOARD_ID" | jq .
 curl -fsS -b "$COOKIE_JAR" "$BASE/api/dashboards/targets?orgId=$LEAF_ID" | jq .
 curl -i -b "$COOKIE_JAR" -X PUT "$BASE/api/platform/channels" \
-  -H 'Content-Type: application/json' -d '{"email":true,"dingtalk":false,"feishu":false}'
+  -H 'Content-Type: application/json' \
+  -d '{"email":false,"dingtalk":false,"feishu":true,"telegram":false,"feishuConfig":{"webhookUrl":"<测试群Webhook>","secret":""}}'
+curl -fsS -b "$COOKIE_JAR" "$BASE/api/platform/channels/configs" | jq .
+curl -fsS -b "$COOKIE_JAR" -X POST "$BASE/api/platform/channels/FEISHU/test" | jq .
 RULE_ID=$(curl -fsS -b "$COOKIE_JAR" -H 'Content-Type: application/json' \
-  -d "{\"scope\":\"SERVICE\",\"name\":\"it-service-rule\",\"target\":{\"kind\":\"RAW_METRIC\",\"cardId\":0,\"service\":\"it-order\",\"reportKind\":\"TRANSACTION\",\"type\":\"URL\",\"name\":\"GET /it\",\"formulaStats\":[]},\"combinator\":\"AND\",\"windowPoints\":3,\"conditions\":[{\"stat\":\"HITS\",\"comparator\":\"GT\",\"threshold\":0}],\"recipients\":[\"$USER_ACCOUNT\"],\"channels\":[\"EMAIL\"]}" \
+  -d "{\"scope\":\"SERVICE\",\"name\":\"it-service-rule\",\"target\":{\"kind\":\"RAW_METRIC\",\"cardId\":0,\"service\":\"it-order\",\"reportKind\":\"TRANSACTION\",\"type\":\"URL\",\"name\":\"GET /it\",\"formulaStats\":[]},\"combinator\":\"AND\",\"windowPoints\":3,\"conditions\":[{\"stat\":\"HITS\",\"comparator\":\"GT\",\"threshold\":0}],\"recipients\":[\"$USER_ACCOUNT\"],\"channels\":[\"FEISHU\"]}" \
   "$BASE/api/alerts" | jq -er '.id')
 curl -fsS -b "$COOKIE_JAR" -X POST "$BASE/api/alerts/$RULE_ID/enable" | jq .
 curl -fsS -b "$COOKIE_JAR" "$BASE/api/alerts?scope=SERVICE" | jq .
@@ -223,19 +225,14 @@ SELECT event_type,service,event_time FROM neocat.nc_quality_event ORDER BY event
 
 ## 6. 专项故障、事务、前端验收
 
-本轮规范化重构新增 MySQL 锁表；已有库升级前审批执行
-`migrations/2026-10-03-distributed-lock.sql`，并逐项执行
+MySQL 锁表 `nc_distributed_lock` 已包含在 `05-mysql-schema.sql` 中，现场需逐项执行
 [真实双连接锁验收](mysql-lock-verification.md)，归入 T34 附加证据，初始状态 **NOT_RUN**。
-新 DTO / Convert 不增加响应外层包装；T39 同时核对 null / 省略字段 / 空集合、HTTP 状态码、
-Cookie 和时间数值，不仅核对“请求成功”。离线 Jackson / MockMvc / Spring 扫描规格是回归证据，
-不替代 T33 的 Apollo、真实 Mapper 和数据源装配验收。卡片入口目前仍忽略请求阈值线，
-告警 `AlertRuleService.save` 仍只生成关闭状态返回对象而未调用仓储；这两项既有缺口需在现场明确记录，
-不能因 DTO 改造而宣称“写入全部字段”已通过。
+T39 同时核对 null / 省略字段 / 空集合、HTTP 状态码、Cookie、阈值线/通道凭据持久化与时间数值，不仅核对“请求成功”。离线 Jackson / MockMvc / Spring 扫描规格是回归证据，不替代 T33 的 Apollo、真实 Mapper 和数据源装配验收。
 
 | ID | 操作 | 期望 / 证据 |
 |---|---|---|
 | T00 Apollo 启动失败 | 复制隔离应用实例，错误 Meta 地址启动；恢复地址后复制应用命名空间并临时移除 `neocat.ingest.queue.capacity`（不能影响共享环境），重启。 | 两次均在业务端口开放前失败；日志分别为在线读取失败/缺必需键。现有缓存不可让应用启动；恢复发布版本并复验。 |
-| T39 请求体 JSON 绑定 | 对每个 `@RequestBody` 端点发含全部字段的非空 JSON：`/api/platform/initialize`、`/api/login`、`/api/me/password`、`/api/users`、`/api/users/{id}/role`、`/api/orgs`、`/api/orgs/{id}/members`、`/api/dashboards`、`/api/dashboards/{id}/cards`、`/api/alerts`、`PUT /api/platform/channels`、`PUT /api/platform/slow-thresholds`。 | **每个字段都真实落入响应或库，无一为 null/缺省**。领域对象由 `record` 改为普通类 + Lombok 后，JSON→构造器绑定依赖编译期 `-parameters`（当前已在 `pom.xml` 开启，实测 `MethodParameters` 存在）；一旦该参数丢失，字段会静默变 `null` 而 **Groovy mock 单测测不出**。任一字段丢失即记阻断缺陷，不判通过。 |
+| T39 请求体 JSON 绑定 | 对每个 `@RequestBody` 端点发含全部字段的非空 JSON：`/api/platform/initialize`、`/api/login`、`/api/me/password`、`/api/users`、`/api/users/{id}/role`、`/api/orgs`、`/api/orgs/{id}/members`、`/api/dashboards`、`/api/dashboards/{id}/cards`、`/api/alerts`、`PUT /api/platform/channels`、`PUT /api/platform/slow-thresholds`。 | **每个字段都真实落入响应或库，无一为 null/缺省**。JSON→构造器绑定依赖编译期 `-parameters`（已在 `pom.xml` 开启），任一字段静默变 `null` 即记阻断缺陷。 |
 | T33 生产装配与数据库往返 | 正常 `main` 启动，逐个 CRUD/查询身份、组织、平台、目录、卡片、规则；重启后重查 MySQL；上报并跨整点重查 ClickHouse 分钟/小时/原始树。 | 无 Bean 冲突、Mapper 找不到/SQL 列异常；数据库真实读回与 HTTP 相符。仅单测通过**不能**判 T33 通过。 |
 | T34 组织事务/投影并发 | 隔离环境并发建盘/建规则与删叶；在可控断点令投影写入失败，查主表/投影/事件传播；再故意造一行不一致的**隔离**投影，尝试删除，随后恢复数据。 | 事务失败所有相关写入一起回滚；不一致拒删、不误删；并发提交后投影与主表一一对应。缺少安全故障注入手段记 BLOCKED，不在共享库人为改表。 |
 | T35 调度与清理 | 在真实分钟 `:05`、整点后 `:02`、每日清理窗口观察应用日志及 ClickHouse 小时/日周月聚合与 TTL。 | 无重复累计/错时区，保留期符合 Apollo；没有等到周期或无受控时钟不得宣布通过。 |
@@ -245,6 +242,6 @@ Cookie 和时间数值，不仅核对“请求成功”。离线 Jackson / MockM
 
 ## 7. 现场填写与收尾
 
-每一行至少保存：`ID | 链路号 | 前置版本 | 操作时间 | 请求/页面 | HTTP/Protobuf | MySQL/ClickHouse 核对 | 日志 | 结果 PASS/FAIL/BLOCKED/NOT_RUN | 缺陷编号`。结果为 FAIL/BLOCKED 时不要合并到“通过数”。检查 32 个链路号均有实际记录，T00/T33–T38 单独汇总。用例没有条件产生数据时记 BLOCKED 和原因，不能把“返回空数组”当成正确汇总。正式外部通知未实现，相关投递项只能“预期失败处理通过/外部投递 BLOCKED”。
+每一行至少保存：`ID | 链路号 | 前置版本 | 操作时间 | 请求/页面 | HTTP/Protobuf | MySQL/ClickHouse 核对 | 日志 | 结果 PASS/FAIL/BLOCKED/NOT_RUN | 缺陷编号`。结果为 FAIL/BLOCKED 时不要合并到“通过数”。检查 32 个链路号均有实际记录，T00/T33–T39 单独汇总。用例没有条件产生数据时记 BLOCKED 和原因，不能把“返回空数组”当成正确汇总；缺少授权外部测试接收端时，对应真实送达子项记 BLOCKED。
 
 最后删除隔离库中本次 `it-*` 对象时遵守依赖顺序（先关闭规则→删规则/卡片/大盘→删叶→清账户关联），保留必要脱敏证据；若数据库为专用一次性测试实例可由 DBA 在备份核对后整体销毁。`rm` 不用于清理共享数据。恢复 Apollo 原发布版本、通道/限流参数；删除临时 Cookie 与二进制文件（仅确认是本次创建的路径），退出 shell 清除敏感环境变量。当前手册无法替代现场容器/服务实测；所有用例初始状态均为 **NOT_RUN**。

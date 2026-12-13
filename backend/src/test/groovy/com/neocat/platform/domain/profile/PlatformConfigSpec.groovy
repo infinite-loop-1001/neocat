@@ -80,6 +80,7 @@ class PlatformConfigSpec extends Specification {
         !service.channelsAvailable(ChannelType.EMAIL)
         !service.channelsAvailable(ChannelType.DINGTALK)
         !service.channelsAvailable(ChannelType.FEISHU)
+        !service.channelsAvailable(ChannelType.TELEGRAM)
     }
 
     def "启用通道后可在告警规则中选择"() {
@@ -99,8 +100,8 @@ class PlatformConfigSpec extends Specification {
     }
 
     def "平台不提供站内告警记录通道"() {
-        expect: "ChannelType 只包含一期允许的三种外部通道"
-        ChannelType.values()*.name() as Set == ["EMAIL", "DINGTALK", "FEISHU"] as Set
+        expect: "ChannelType 只包含允许的外部通道，不含站内记录"
+        ChannelType.values()*.name() as Set == ["EMAIL", "DINGTALK", "FEISHU", "TELEGRAM"] as Set
     }
 
     // ── Apollo 兜底 ──────────────────────────────────────────

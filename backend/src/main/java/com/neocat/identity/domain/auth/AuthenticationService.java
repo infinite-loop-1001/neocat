@@ -49,4 +49,11 @@ public class AuthenticationService {
         Session session = sessions.create(account.getUserAccount(), at);
         return new LoginResult(session, account, account.isMustChangePassword());
     }
+
+    /** 登出只注销当前会话，不影响同一账号的其他会话（PRD 01 §4.2）。 */
+    public void logout(String sessionId) {
+        if (Objects.nonNull(sessionId) && !sessionId.isBlank()) {
+            sessions.invalidate(sessionId);
+        }
+    }
 }

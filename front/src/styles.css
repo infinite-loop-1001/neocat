@@ -2776,6 +2776,52 @@ h4 {
   align-items: center;
   justify-content: space-between;
   gap: var(--space-2);
+  flex-wrap: wrap;
+}
+
+.channel-cards {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.channel-card {
+  border: 1px solid var(--border);
+  background: var(--bg);
+  padding: var(--space-3);
+  display: grid;
+  gap: var(--space-3);
+}
+
+.channel-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+  padding-bottom: var(--space-2);
+  border-bottom: 1px solid var(--border-soft);
+}
+
+.channel-card-tools {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.channel-badge {
+  font-size: 12px;
+  padding: 2px 8px;
+  border: 1px solid var(--border);
+  color: var(--text-muted);
+}
+
+.channel-badge.is-ready {
+  border-color: var(--success);
+  color: var(--success);
+}
+
+.channel-span-2 {
+  grid-column: 1 / -1;
 }
 
 /* ── 预告警面板 ─────────────────────────────────────────── */

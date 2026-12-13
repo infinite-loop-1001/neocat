@@ -1,35 +1,25 @@
-# 14｜W3C 传播、MessageTree 独立语义与 Trace 组合重构方案
+# 14｜W3C 传播、MessageTree 独立语义与 Trace 组合规范
 
-> 状态：实施中（与代码重构同步推进）  
 > 适用范围：`proto/`、`client-java/`、`client-java-spring/`、`backend/`、`front/`、`docs/neocat-technical-design/06-clickhouse-schema.sql`
 
 ---
 
-## 1. 背景与核心决策
-
-原有 v1 实现使用自定义的 `X-NC-Root-Id` / `X-NC-Parent-Id` 头传递**整棵树的 `message_id`**，并把远程调用单独拆成了 `Kind.REMOTE_CALL`，在生产语义与 W3C 标准对齐上存在 4 个根本问题：
-
-1. **树级传播无法精确挂接调用点**：上游服务一次请求内多次调用同一下游服务时，下游树只能笼统挂在“上游服务卡片”下，既无法嵌入到对应的调用节点下，也会导致缺失节点误判。
-2. **`REMOTE_CALL` 脱离 `TRANSACTION` 导致报表割裂**：`TransactionAnalyzer` 与 `ProblemAnalyzer` 只处理 `NodeKind.TRANSACTION`，导致远程调用无法进入 Transaction 报表，也丢失了 `SLOW_CALL` 慢调用与异常聚合。
-3. **术语污染**：Trace DTO 与前端界面混入了 OTel 的 `span` / `TraceSpan` / `SPAN 总数` 术语，与 NeoCat 自身 `MessageTree` + `Transaction / Event / Heartbeat / Metric` 的领域语言冲突。
-4. **MQ 强行串联违背异步解耦语义**：消息堆积、重试、多消费者组与批量消费场景下，把 Producer 与 Consumer 拼进同一棵同步 Trace 树会导致时间轴失真和父子语义错乱。
-
-### 本次重构的 6 条冻结原则
+## 1. 核心设计原则
 
 1. **`MessageTree` 是唯一独立单位**：单个服务一次请求上下文内的完整本地调用树。上报、幂等（`message_id`）、落库（ClickHouse 单行）、全部报表聚合以及监控指标抽检下钻，均以单棵独立的 `MessageTree` 为完整单位。
 2. **内部语义纯净（无 `Span`，无独立 `REMOTE_CALL`）**：
-   - 节点 `Kind` 收口为 4 种：`TRANSACTION`、`EVENT`、`HEARTBEAT`、`METRIC`。
-   - 远程调用只是携带可选 `remote_call` 元数据（`downstream_service` / `downstream_address` / `call_type`）的 `TRANSACTION`。
-   - 全仓清除 `span` / `spanId` / `spans` / `TraceSpan` 命名与文案，统一使用 `MessageTree`、`Node` / `MessageNode`、`node_id`、`nodes`。
+   - 节点 `Kind` 为 4 种：`TRANSACTION`、`EVENT`、`HEARTBEAT`、`METRIC`。
+   - 远程调用是携带可选 `remote_call` 元数据（`downstream_service` / `downstream_address` / `call_type`）的 `TRANSACTION`。
+   - 全仓统一使用 `MessageTree`、`Node` / `MessageNode`、`node_id`、`nodes` 术语。
 3. **纯 W3C Trace Context 边界映射**：
-   - 彻底移除旧的 `X-NC-Root-Id` / `X-NC-Parent-Id` 头，从底层按 W3C Trace Context Level 1（`traceparent` + `tracestate`）实现。
+   - 按 W3C Trace Context Level 1（`traceparent` + `tracestate`）实现跨服务传播。
    - W3C 协议仅存在于网络传播编解码边界，不将 `span` 概念带入 NeoCat 内部领域。
 4. **MQ 不做 Trace 串联**：
-   - Kafka 与 RocketMQ 生产/消费端移除 `injectTrace` / `extractTrace`，消费者每次消费开启独立的新 `trace_id` 与 `MessageTree`。
+   - Kafka 与 RocketMQ 消费者每次消费开启独立的新 `trace_id` 与 `MessageTree`。
    - 保留 `Kafka.Producer` / `Kafka.Consumer` / `Kafka.Latency`、`RocketMQ.*` 事务记录与 `X-NC-Send-Time`（仅用于单跳端到端延迟计算）。
 5. **Trace = 多棵 `MessageTree` 的 Tree Merge 组合**：
-   - 标识彻底拆分：`trace_id`（32-hex 全链路聚合主键）、`message_id`（单棵树全局幂等键，默认 `<trace_id>-<root_node_id>`）、`root_message_id`（可选，NeoCat 入口树 ID，与 `trace_id` 分开）、`caller_node_id`（16-hex，触发本次调用的上游 `TRANSACTION` 节点的 `node_id`）、`node_id`（16-hex，树内每个消息节点唯一 ID）。
-   - `TraceAssembler` 按 `下游 MessageTree.caller_node_id == 上游 Transaction.node_id` 将整棵下游 `MessageTree` 直接移接（move/splice）到上游对应调用节点下方，并精准挂接 `MISSING` / `EXPIRED` 占位子树。
+   - 标识划分：`trace_id`（32-hex 全链路聚合主键）、`message_id`（单棵树全局幂等键，默认 `<trace_id>-<root_node_id>`）、`root_message_id`（可选，NeoCat 入口树 ID）、`caller_node_id`（16-hex，触发本次调用的上游 `TRANSACTION` 节点的 `node_id`）、`node_id`（16-hex，树内每个消息节点唯一 ID）。
+   - `TraceAssembler` 按 `下游 MessageTree.caller_node_id == 上游 Transaction.node_id` 将整棵下游 `MessageTree` 直接嵌入上游对应调用节点下方，并精准挂接 `MISSING` / `EXPIRED` 占位子树。
 6. **前后端双入口分离**：
    - **监控指标抽检入口**：`GET /api/message-trees/{messageId}` → `/message-trees/:messageId` —— 只查并展示当前服务的独立 `MessageTree`（支持一键跳转完整 Trace）。
    - **独立 Trace 查询入口**：`GET /api/traces/{id}` → `/trace` 与 `/trace/:traceId` —— 组装并展示完整跨服务组合调用树（支持反向钻入任意服务的单服务 `MessageTree`）。
@@ -45,8 +35,6 @@
 | `TRACEPARENT` | `traceparent` | W3C Trace Context 主头，固定 55 字符：`00-<32hex trace_id>-<16hex caller_node_id>-<2hex flags>` |
 | `TRACESTATE` | `tracestate` | W3C 多厂商扩展状态，逗号分隔的 `key=value` 列表，最多 32 项 |
 | `SEND_TIME` | `X-NC-Send-Time` | 仅 MQ 单跳发送时间戳（epoch millis），用于计算 `Kafka.Latency` / `RocketMQ.Latency`，不参与 Trace 传播 |
-
-旧头 `X-NC-Root-Id` 与 `X-NC-Parent-Id` 直接移除。
 
 ### 2.2 W3C ↔ NeoCat 边界映射
 
@@ -254,74 +242,49 @@ enum Kind {
 }
 ```
 
-### 4.3 分析器联动变更
+### 4.3 分析器联动规则
 
-- `NodeKind` 移除 `REMOTE_CALL`，仅保留 `TRANSACTION`、`EVENT`、`HEARTBEAT`、`METRIC`。
+- `NodeKind` 包含 `TRANSACTION`、`EVENT`、`HEARTBEAT`、`METRIC`。
 - `TreeValidator`：
   - 校验 `traceId`（非空，不超长）、`callerNodeId`（可空，不超长）；
   - 父节点类型检查仅允许 `NodeKind.TRANSACTION`。
-- `DependencyAnalyzer`：改为判断 `Objects.equals(node.getKind(), NodeKind.TRANSACTION)` 且 `Objects.nonNull(node.getRemoteCall())` 且 `downstreamService` 非空。
-- `TransactionAnalyzer` 与 `ProblemAnalyzer`：无需特殊分支，远程调用作为 `TRANSACTION`（`category = "CALL"`）自动纳入耗时分位、`SLOW_CALL` 慢调用与异常统计。
+- `DependencyAnalyzer`：判断 `Objects.equals(node.getKind(), NodeKind.TRANSACTION)` 且 `Objects.nonNull(node.getRemoteCall())` 且 `downstreamService` 非空。
+- `TransactionAnalyzer` 与 `ProblemAnalyzer`：远程调用作为 `TRANSACTION`（`category = "CALL"`）自然纳入耗时分位、`SLOW_CALL` 慢调用与异常统计。
 - `FingerprintCalculator`：将 `callerNodeId` 纳入内容指纹（保持「不同 `messageId`、同业务内容 → 相同指纹」的幂等语义）。
 
 ---
 
-## 5. 前端 UI 双入口与组件重构
+## 5. 前端 UI 双入口规范
 
 1. **路由与导航（`router.ts`、`ShellView.vue`、`service-search.ts`）**：
-   - **顶栏左侧**：`NeoCat` 品牌后紧跟**服务下拉选择器**，支持模糊检索（精确 / 前缀 / 子串 / 有序子序列，如 `ord`、`gw`、`py`）及键盘上下选择，取代原侧边栏 `SERVICES` 列表；移除了原顶栏横向 `product-nav`。
-   - **左侧边栏（`side-rail`）**：上方保留服务级 6 个监控域（`Transaction` / `Event` / `Problem` / `Heartbeat` / `Metric` / `Dependency`，仅在 `/svc/...` 路由下高亮），分隔线下方新增 `GLOBAL` 分组，统一收纳「Trace 查询（`/trace`）」、「组织大盘（`/dashboards`）」与「告警（`/alerts`）」。
-   - 新增单服务 `MessageTree` 路由：`/message-trees/:messageId`（`MessageTreeView.vue`）。
-   - 独立 Trace 路由：`/trace`（搜索与示例入口）与 `/trace/:traceId`（`TraceView.vue`，支持 `?focus=:messageId`）。
-   - `SeriesView.vue` 与 `ProblemView.vue` 的抽检记录点击改为跳转 `/message-trees/:messageId`。
+   - **顶栏左侧**：`NeoCat` 品牌后紧跟**服务下拉选择器**，支持模糊检索（精确 / 前缀 / 子串 / 有序子序列）及键盘上下选择。
+   - **左侧边栏（`side-rail`）**：上方保留服务级 6 个监控域（`Transaction` / `Event` / `Problem` / `Heartbeat` / `Metric` / `Dependency`），分隔线下方 `GLOBAL` 分组收纳「Trace 查询（`/trace`）」、「组织大盘（`/dashboards`）」与「告警（`/alerts`）」。
+   - 单服务 `MessageTree` 路由：`/message-trees/:messageId`（`MessageTreeView.vue`）。
+   - 独立 Trace 路由：`/trace` 与 `/trace/:traceId`（`TraceView.vue`，支持 `?focus=:messageId`）。
+   - `SeriesView.vue` 与 `ProblemView.vue` 的抽检记录点击跳转 `/message-trees/:messageId`。
 2. **单服务 `MessageTreeView.vue`**：
    - 调用 `GET /api/message-trees/{messageId}`，展示当前服务的完整本地调用树（层次缩进、耗时占比、瀑布条、异常/慢调用分级、明细）。
    - 顶部展示 `service`、`instance`、`messageId`、`traceId` 以及「查看完整跨服务 Trace →」跳转按钮。
 3. **跨服务 `TraceView.vue`**：
    - 顶部提供 `traceId` / `messageId` 搜索栏与汇总条（总耗时、涉及服务数、节点总数、异常 / 缺失数、截断提示）。
-   - 渲染合并后的统一树形瀑布表（`TraceTreeTable` / 重构 `TraceTreeNode.vue`）：
+   - 渲染合并后的统一树形瀑布表：
      - 下游 `MessageTree` 直接嵌在对应 `CALL` Transaction 行的下方缩进展示；
      - `treeRoot === true` 且跨服务的行高亮服务切换徽章（`RPC ↘` + 服务名 + 实例），并提供「单服务树」链接跳入 `/message-trees/:messageId`；
      - `MISSING` / `EXPIRED` 占位节点直接跟在对应的调用行下方；
      - 支持按节点/跨服务子树折叠，超过 200 行自动提供折叠保护。
-4. **全面清除前端 `span` 术语**：
-   - `front/src/domain/trace-spans.ts` 迁移为 `front/src/domain/message-tree.ts`（`MessageNode`、`MessageTreeModel`、`TraceTreeNodeModel`、`TraceResponseModel` 等），文案 `"SPAN 总数"` 改为 `"节点总数"`。
+4. **前端领域模型**：统一位于 `front/src/domain/message-tree.ts`（`MessageNode`、`MessageTreeModel`、`TraceTreeNodeModel`、`TraceResponseModel`）。
 
 ---
 
-## 6. SDK 与 Spring 自动插桩变更
+## 6. SDK 与 Spring 自动插桩规范
 
 1. **`client-java`**：
-   - 新增 `W3cTraceContext`、`W3cTraceCodec`、`TraceIds`（无锁 `ThreadLocalRandom` 生成 32-hex `traceId` / 16-hex `nodeId`，保证非全 0）。
-   - `ClientMessage`：`nodeId` 使用 16-hex ID 替代 `UUID.randomUUID()`。
+   - `W3cTraceContext`、`W3cTraceCodec`、`TraceIds`（无锁 `ThreadLocalRandom` 生成 32-hex `traceId` / 16-hex `nodeId`，保证非全 0）。
+   - `ClientMessage`：`nodeId` 使用 16-hex ID。
    - `TraceContext`：持有 `traceId`、`callerNodeId`、`traceFlags`、`traceState`、`rootMessageId`；`injectTrace` 取 `stack.peek().getNodeId()` 输出 W3C `traceparent`（及透传 `tracestate`）；`extractTrace` 解析 W3C `traceparent` + `tracestate`；`currentTraceId()` 返回 32-hex `traceId`。
-   - `RemoteCallHandle`：底层构造 `Kind.TRANSACTION`（`category = "CALL"`，附带 `downstreamService` / `downstreamAddress` / `callType`），不再使用 `Kind.REMOTE_CALL`。
+   - `RemoteCallHandle`：底层构造 `Kind.TRANSACTION`（`category = "CALL"`，附带 `downstreamService` / `downstreamAddress` / `callType`）。
    - `LocalMessageTree`：`messageId = traceId + "-" + rootNodeId`；`toProtocol()` 写入 `trace_id`、`caller_node_id`、`message_id`、`root_message_id`，并在存在 `downstreamService` 时填充 `Node.remote_call`。
 2. **`client-java-spring`**：
    - `NeoCatWebInterceptor`：入站读取 `traceparent` 与多值 `tracestate`（`request.getHeaders("tracestate")` 合并），MDC `neocat.traceId` 写入 32-hex `traceId`。
    - `NeoCatFeignClient`：创建带下游信息的 `CALL` Transaction 后注入 W3C `traceparent` / `tracestate`。
-   - `NeoCatKafkaProducerProxy`、`NeoCatKafkaRecordInterceptor`、`NeoCatRocketMqSendHook`、`NeoCatRocketMqConsumeHook`：移除 `injectTrace` / `extractTrace`，保留各自独立的 Transaction 与 `X-NC-Send-Time`。
-
----
-
-## 7. 实施顺序与验证清单
-
-1. **Step 1（文档）**：落定本设计文档并更新 `docs/neocat-technical-design/README.md`。
-2. **Step 2（前端 UI）**：改造 mock 契约、领域模块、双入口页面（`MessageTreeView.vue`、`TraceView.vue`）、导航与抽检入口，跑通 `cd front && npm test && npm run flow && npm run build`。
-3. **Step 3（协议、SDK 与后端）**：
-   - 更新 `proto/neocat/ingest/v1/ingest.proto` 与 `docs/neocat-technical-design/06-clickhouse-schema.sql`；
-   - 改造 `client-java`、`client-java-spring` 与全部 SDK 单测；
-   - 改造 `backend`（`ingest`、`analysis`、`trace`、`named-interface-types.properties` 与全部 Spock 规格）；
-   - 执行全量验证：
-     - `mvn -f client-java/pom.xml test`
-     - `mvn -f client-java/pom.xml install -DskipTests`
-     - `mvn -f client-java-spring/pom.xml test`
-     - `mvn -f backend/pom.xml test`
-     - `mvn -f backend/pom.xml -DskipTests package` & `mvn -f client-java/pom.xml -DskipTests package`
-     - `node scripts/check-contract-alignment.mjs`
-     - `node scripts/check-error-codes.mjs`
-     - `node scripts/check-coding-standards.mjs`
-     - `node scripts/check-protocol-drift.mjs`
-     - `cd front && npm test && npm run flow && npm run build`
-
-> 离线状态说明：上述验证均在无中间件、无网络环境下完成；真实 ClickHouse 建表迁移与跨进程 W3C 联调需在现场环境执行。
+   - `NeoCatKafkaProducerProxy`、`NeoCatKafkaRecordInterceptor`、`NeoCatRocketMqSendHook`、`NeoCatRocketMqConsumeHook`：各自开启独立 Transaction 并通过 `X-NC-Send-Time` 计算单跳延迟。

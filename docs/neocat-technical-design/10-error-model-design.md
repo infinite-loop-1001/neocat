@@ -10,4 +10,4 @@
 
 ## 验收
 
-Spock 测试验证码值唯一、区间、模板参数数量、类别构造限制、REST JSON 数字及 Protobuf 数字字符串；前端 mock 与真实错误解析一致。真实中间件联调仍依 `09-integration-checklist.md` 完成。
+Spock 测试验证码值唯一、区间、模板参数数量、类别构造限制、REST JSON 数字及 Protobuf 数字字符串；前端 mock 与真实错误解析一致。真实中间件联调仍依 `docs/development/integration-test-runbook.md` 完成。

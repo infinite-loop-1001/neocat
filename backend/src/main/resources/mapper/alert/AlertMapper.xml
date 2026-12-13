@@ -64,7 +64,7 @@
 
     <!-- 调度只取已启用规则；失效规则不参与判定（PRD 06 §8） -->
     <select id="selectEnabledRules" resultMap="ruleRow">
-        SELECT <include refid="ruleColumns"/> FROM nc_alert_rule WHERE enabled = 1 ORDER BY id
+        SELECT <include refid="ruleColumns"/> FROM nc_alert_rule WHERE enabled = 1 AND invalid = 0 ORDER BY id
     </select>
 
     <select id="selectRulesByOrg" resultMap="ruleRow">

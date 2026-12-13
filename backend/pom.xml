@@ -121,6 +121,12 @@
             <artifactId>spring-boot-starter-web</artifactId>
         </dependency>
 
+        <!-- 外部通知：SMTP 邮件发信 -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-mail</artifactId>
+        </dependency>
+
         <!-- 接口文档：SpringDoc 生成 OpenAPI，不引入 Swagger UI 页面（只暴露 /v3/api-docs） -->
         <dependency>
             <groupId>org.springdoc</groupId>

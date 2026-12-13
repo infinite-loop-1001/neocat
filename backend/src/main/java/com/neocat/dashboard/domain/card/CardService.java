@@ -30,6 +30,7 @@ import static com.neocat.common.error.ErrorCode.FORMULA_INVALID;
 import static com.neocat.common.error.ErrorCode.NOT_ORG_MEMBER;
 import static com.neocat.common.error.ErrorCode.UNIT_MISMATCH;
 import org.apache.commons.collections4.CollectionUtils;
+import org.apache.commons.collections4.ListUtils;
 import com.neocat.common.locking.MySqlLocked;
 import java.util.Locale;
 import java.util.Optional;
@@ -92,9 +93,10 @@ public class CardService {
     public Card createCard(String userAccount, long dashboardId, Card draft) {
         Dashboard dashboard = requireDashboard(userAccount, dashboardId);
         validate(draft);
-        Card toSave = Card.withoutThresholds(0, dashboard.getId(), draft.getService(), draft.getTargetKind(), draft.getTargetType(),
-                draft.getTargetName(), draft.getMetricLabels(), draft.getInstanceScope(), draft.getFormula(),
-                draft.getTimeRange(), draft.getOrderNo());
+        Card toSave = new Card(0, dashboard.getId(), draft.getService(), draft.getTargetKind(), draft.getTargetType(),
+                draft.getTargetName(), draft.getMetricLabels(), ListUtils.emptyIfNull(draft.getInstanceScope()),
+                draft.getFormula(), draft.getTimeRange(), draft.getOrderNo(),
+                ListUtils.emptyIfNull(draft.getThresholdLines()));
         return dashboards.saveCard(toSave);
     }
     /**
@@ -109,9 +111,10 @@ public class CardService {
         Card existing = requireCard(userAccount, cardId);
         validate(draft);
 
-        Card updated = Card.withoutThresholds(existing.getId(), existing.getDashboardId(), draft.getService(), draft.getTargetKind(),
-                draft.getTargetType(), draft.getTargetName(), draft.getMetricLabels(), draft.getInstanceScope(),
-                draft.getFormula(), draft.getTimeRange(), draft.getOrderNo());
+        Card updated = new Card(existing.getId(), existing.getDashboardId(), draft.getService(), draft.getTargetKind(),
+                draft.getTargetType(), draft.getTargetName(), draft.getMetricLabels(),
+                ListUtils.emptyIfNull(draft.getInstanceScope()), draft.getFormula(), draft.getTimeRange(),
+                draft.getOrderNo(), ListUtils.emptyIfNull(draft.getThresholdLines()));
         Card saved = dashboards.saveCard(updated);
 
         if (targetOrFormulaChanged(existing, saved)) {
@@ -146,9 +149,10 @@ public class CardService {
             if (card.getDashboardId() != dashboard.getId()) {
                 throw new ValidationException(CARD_NOT_IN_DASHBOARD);
             }
-            dashboards.saveCard(Card.withoutThresholds(card.getId(), card.getDashboardId(), card.getService(), card.getTargetKind(),
-                    card.getTargetType(), card.getTargetName(), card.getMetricLabels(), card.getInstanceScope(),
-                    card.getFormula(), card.getTimeRange(), order++));
+            dashboards.saveCard(new Card(card.getId(), card.getDashboardId(), card.getService(), card.getTargetKind(),
+                    card.getTargetType(), card.getTargetName(), card.getMetricLabels(),
+                    ListUtils.emptyIfNull(card.getInstanceScope()), card.getFormula(), card.getTimeRange(),
+                    order++, ListUtils.emptyIfNull(card.getThresholdLines())));
         }
     }
     /**

@@ -84,7 +84,7 @@ class HttpDtoContractSpec extends Specification {
         MemberDraft | [userAccount:'keith.ji']
         InitRequest | [timezone:'Asia/Shanghai', adminUsername:'root', adminPassword:'password']
         SlowThresholdsRequest | [url:1000, sql:100, call:1000, cache:50]
-        ChannelsRequest | [email:true, dingtalk:false, feishu:true]
+        ChannelsRequest | [email:true, dingtalk:false, feishu:true, telegram:true]
         DashboardDraft | [orgId:7L, name:'大盘']
     }
 
@@ -204,7 +204,7 @@ class HttpDtoContractSpec extends Specification {
                 PlatformProfile.notInitialized(), []))) ==
                 json.readTree('''{"timezone":"Asia/Shanghai","initialized":false,
                     "slow":{"url":1000,"sql":100,"call":1000,"cache":50},
-                    "channels":{"email":false,"dingtalk":false,"feishu":false}}''')
+                    "channels":{"email":false,"dingtalk":false,"feishu":false,"telegram":false}}''')
         json.readTree(json.writeValueAsString(CatalogConvert.service('s', ['i']))) ==
                 json.readTree('''{"name":"s","instances":["i"]}''')
         json.readTree(json.writeValueAsString(IngestConvert.stats(

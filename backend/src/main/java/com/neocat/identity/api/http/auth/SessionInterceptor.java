@@ -8,9 +8,11 @@ import com.neocat.common.error.exception.AuthorizationException;
 import com.neocat.common.http.context.RequestActor;
 import com.neocat.identity.domain.account.Account;
 import com.neocat.identity.domain.auth.SessionGuard;
+import com.neocat.identity.domain.session.AccessHistoryRepository;
 import jakarta.servlet.http.Cookie;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 import org.springframework.web.servlet.HandlerInterceptor;
 import java.util.Arrays;
@@ -39,8 +41,16 @@ public class SessionInterceptor implements HandlerInterceptor {
 
     private final SessionGuard guard;
 
+    private final AccessHistoryRepository accessHistory;
+
     public SessionInterceptor(SessionGuard guard) {
+        this(guard, null);
+    }
+
+    @Autowired
+    public SessionInterceptor(SessionGuard guard, AccessHistoryRepository accessHistory) {
         this.guard = guard;
+        this.accessHistory = accessHistory;
     }
     @Override
     public boolean preHandle(HttpServletRequest request, HttpServletResponse response, Object handler) {
@@ -61,6 +71,7 @@ public class SessionInterceptor implements HandlerInterceptor {
 
         request.setAttribute(ACCOUNT_ATTRIBUTE, account);
         request.setAttribute(RequestActor.ATTRIBUTE, new RequestActor(account.getUserAccount(), account.getRole().name()));
+        recordServiceAccessIfNeeded(request, account);
         return true;
     }
     /** 读取当前账号；拦截器已保证存在。 */
@@ -76,7 +87,7 @@ public class SessionInterceptor implements HandlerInterceptor {
         return request.getMethod() + " " + normalize(request.getRequestURI());
     }
     @Nullable
-    private String sessionIdOf(HttpServletRequest request) {
+    public static String sessionIdOf(HttpServletRequest request) {
         Cookie[] cookies = request.getCookies();
         if (Objects.isNull(cookies)) {
             return null;
@@ -86,6 +97,20 @@ public class SessionInterceptor implements HandlerInterceptor {
                 .map(Cookie::getValue)
                 .filter(value -> Objects.nonNull(value) && !value.isBlank())
                 .findFirst().orElse(null);
+    }
+    /** 查询某服务报表时记录最近访问服务，用于下次登录落点（PRD 01 §4.1）。 */
+    private void recordServiceAccessIfNeeded(HttpServletRequest request, Account account) {
+        if (Objects.isNull(accessHistory)) {
+            return;
+        }
+        String uri = normalize(request.getRequestURI());
+        if (!Objects.equals("GET", request.getMethod()) || !uri.startsWith("/api/reports/")) {
+            return;
+        }
+        String service = request.getParameter("service");
+        if (Objects.nonNull(service) && !service.isBlank()) {
+            accessHistory.record(account.getUserAccount(), service.trim(), TimeProvider.now());
+        }
     }
     /** 去掉结尾斜杠，使端点标识可精确匹配。 */
     private static String normalize(String uri) {

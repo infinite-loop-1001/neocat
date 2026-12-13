@@ -422,7 +422,7 @@ async function dashboardJourney() {
     scope: "ORGANIZATION",
     orgId: leaf,
     name: "验收组织告警",
-    target: { kind: "CARD_RESULT", cardId: card.id, service: "order", reportKind: "TRANSACTION", targetType: "URL", targetName: "POST /orders" },
+    target: { kind: "CARD_RESULT", cardId: card.id, service: "order", reportKind: "TRANSACTION", type: "URL", name: "POST /orders", formulaStats: ["FAILURES", "HITS"] },
     combinator: "AND",
     windowPoints: 3,
     conditions: [{ stat: "FAILURE_RATE", comparator: "GT", threshold: 0.05 }],
@@ -521,15 +521,30 @@ async function adminJourney() {
   // 平台配置
   const profile = await get("/platform");
   assert(profile.timezone === "Asia/Shanghai", "平台时区应固定");
-  await put("/platform/slow-thresholds", { slow: { url: 2000, sql: 200, call: 2000, cache: 100 } });
+  await put("/platform/slow-thresholds", { url: 2000, sql: 200, call: 2000, cache: 100 });
   const afterSlow = await get("/platform");
   assert(afterSlow.slow.url === 2000, "慢阈值应可更新");
   ok("慢阈值可更新");
 
-  await put("/platform/channels", { channels: { email: true, dingtalk: true, feishu: false } });
+  await put("/platform/channels", {
+    email: true,
+    dingtalk: true,
+    feishu: true,
+    telegram: true,
+    dingtalkConfig: { webhookUrl: "https://oapi.dingtalk.com/robot/send?access_token=mock", secret: "SEC-mock" },
+    feishuConfig: { webhookUrl: "https://open.feishu.cn/open-apis/bot/v2/hook/mock", secret: "fs-secret" },
+    telegramConfig: { botToken: "123456:mock-token", chatId: "-100123456", apiBaseUrl: "" },
+  });
   const afterChannels = await get("/platform");
-  assert(afterChannels.channels.dingtalk === true, "通道配置应可更新");
-  ok("通知通道可配置");
+  assert(afterChannels.channels.dingtalk === true, "钉钉通道配置应可更新");
+  assert(afterChannels.channels.feishu === true, "飞书通道配置应可更新");
+  assert(afterChannels.channels.telegram === true, "Telegram 通道配置应可更新");
+  const channelConfigs = await get("/platform/channels/configs");
+  assert(channelConfigs.feishu.hasWebhookUrl === true, "脱敏视图应反映飞书已配置 Webhook");
+  assert(channelConfigs.telegram.hasBotToken === true && channelConfigs.telegram.chatId === "-100123456", "脱敏视图应反映 Telegram 配置");
+  const testResult = await post("/platform/channels/FEISHU/test");
+  assert(testResult.ok === true, "管理员应能测试已配置通道的连通性");
+  ok("通知通道配置（邮件/钉钉/飞书/Telegram）与测试发送");
 }
 
 async function main() {

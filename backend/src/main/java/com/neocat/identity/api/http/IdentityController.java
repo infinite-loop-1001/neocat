@@ -85,7 +85,8 @@ public class IdentityController {
             description = "只注销当前会话并清除会话 Cookie，不影响该账号的其他会话。")
     @ApiResponse(responseCode = "200", description = "已注销：{ ok: true }")
     @PostMapping("/logout")
-    public ResponseEntity<Success> logout(HttpServletResponse response) {
+    public ResponseEntity<Success> logout(HttpServletRequest request, HttpServletResponse response) {
+        authentication.logout(SessionInterceptor.sessionIdOf(request));
         Cookie cookie = new Cookie(SessionInterceptor.SESSION_COOKIE, "");
         cookie.setHttpOnly(true);
         cookie.setPath("/");

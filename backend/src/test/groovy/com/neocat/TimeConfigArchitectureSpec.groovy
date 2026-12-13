@@ -19,7 +19,9 @@ class TimeConfigArchitectureSpec extends Specification {
         then:
         noExceptionThrown()
         classes.every { type ->
-            type.directDependenciesFromSelf.findAll { it.targetClass.packageName.endsWith('.config') }.every { dep ->
+            type.directDependenciesFromSelf.findAll {
+                it.targetClass.packageName.startsWith('com.neocat.') && it.targetClass.packageName.endsWith('.config')
+            }.every { dep ->
                 def owner = type.packageName.tokenize('.').drop(2).take(1)
                 def target = dep.targetClass.packageName.tokenize('.').drop(2).take(1)
                 owner == target || owner.isEmpty() ||
