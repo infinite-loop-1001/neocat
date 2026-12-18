@@ -124,6 +124,7 @@ class NestedTracePipelineSpec extends Specification {
     def '真实 Protobuf 编解码到归档行再读回，双入口 DTO 与 Tree Merge 全程无损'() {
         given:
         def orderMsgId = "${TRACE_ID}-0000000000000001"
+        def payMsgId = "${TRACE_ID}-0000000000000010"
         def wireTree = com.neocat.protocol.ingest.v1.MessageTree.newBuilder()
                 .setTraceId(TRACE_ID)
                 .setMessageId(orderMsgId)
@@ -136,8 +137,23 @@ class NestedTracePipelineSpec extends Specification {
                 .addNodes(wireNode('0000000000000003', Kind.EVENT, 'business', '0000000000000002', 0))
                 .addNodes(wireNode('0000000000000004', Kind.TRANSACTION, 'CALL', '0000000000000001', 30)
                         .setRemoteCall(RemoteCall.newBuilder().setDownstreamService('payment').setCallType('RPC').setStatus('0')))
-        def bytes = IngestRequest.newBuilder().setProtocolVersion('1.0').addTrees(wireTree).build().toByteArray()
-        def domainTree = IngestRequestMapper.toBatch(IngestRequest.parseFrom(bytes)).trees[0]
+                .addNodes(wireNode('0000000000000005', Kind.TRANSACTION, 'CALL', '0000000000000001', 25)
+                        .setRemoteCall(RemoteCall.newBuilder().setDownstreamService('pay').setCallType('HTTP').setStatus('0')))
+        def payWireTree = com.neocat.protocol.ingest.v1.MessageTree.newBuilder()
+                .setTraceId(TRACE_ID)
+                .setMessageId(payMsgId)
+                .setRootMessageId(orderMsgId)
+                .setParentMessageId(orderMsgId)
+                .setCallerNodeId('0000000000000005')
+                .setServiceName('pay')
+                .setInstanceId('i2')
+                .setTreeTimestamp(T + 5)
+                .addNodes(wireNode('0000000000000010', Kind.TRANSACTION, 'URL', '', 20))
+        def bytes = IngestRequest.newBuilder().setProtocolVersion('1.0')
+                .addTrees(wireTree).addTrees(payWireTree).build().toByteArray()
+        def domainTrees = IngestRequestMapper.toBatch(IngestRequest.parseFrom(bytes)).trees
+        def domainTree = domainTrees[0]
+        def payDomainTree = domainTrees[1]
         def rows = [:]
         def relations = []
         def query = Stub(RawTreeQuery) {
@@ -154,27 +170,42 @@ class NestedTracePipelineSpec extends Specification {
 
         expect:
         new TreeValidator().validateTree(domainTree).valid
+        new TreeValidator().validateTree(payDomainTree).valid
 
         when:
         def result = consumer.consume(domainTree)
+        def payResult = consumer.consume(payDomainTree)
         def singleResult = new MessageTreeQueryService(rawStore).find(orderMsgId, Instant.ofEpochMilli(T + 1000), Duration.ofDays(7))
+        def paySingleResult = new MessageTreeQueryService(rawStore).find(payMsgId, Instant.ofEpochMilli(T + 1000), Duration.ofDays(7))
         def assembled = new TraceAssembler(rawStore).assemble(TRACE_ID, Instant.ofEpochMilli(T + 1000), Duration.ofDays(7))
         def convert = Mappers.getMapper(TraceConvert)
         def singleJson = new ObjectMapper().readTree(new ObjectMapper().writeValueAsString(convert.messageTreeResponse(singleResult.tree)))
+        def paySingleJson = new ObjectMapper().readTree(new ObjectMapper().writeValueAsString(convert.messageTreeResponse(paySingleResult.tree)))
         def traceJson = new ObjectMapper().readTree(new ObjectMapper().writeValueAsString(convert.response(assembled)))
 
         then:
         !result.anyFailed()
-        rows.size() == 1
-        relations.size() == 1
-        singleJson.nodes.size() == 4
-        singleJson.nodes*.get('parentNodeId')*.asText() == ['null', '0000000000000001', '0000000000000002', '0000000000000001']
+        !payResult.anyFailed()
+        rows.size() == 2
+        relations.size() == 2
+        singleJson.nodes.size() == 5
+        singleJson.parentMessageId.asText() == ''
+        singleJson.nodes*.get('parentNodeId')*.asText() == ['null', '0000000000000001', '0000000000000002', '0000000000000001', '0000000000000001']
 
-        and: '缺失的下游 payment 直接挂接在 CALL 事务节点 0000000000000004 下方'
+        and: '下游单服务 MessageTree DTO 无损返回来源 parentMessageId 与入口 rootMessageId'
+        paySingleJson.parentMessageId.asText() == orderMsgId
+        paySingleJson.rootMessageId.asText() == orderMsgId
+        paySingleJson.callerNodeId.asText() == '0000000000000005'
+
+        and: '缺失的下游 payment 直接挂接在 CALL 事务节点 0000000000000004 下方，已到达的 pay 挂接在 0000000000000005 下方'
         def callJson = traceJson.roots[0].children.find { it.nodeId.asText() == '0000000000000004' }
         callJson.children[0].service.asText() == 'payment'
         callJson.children[0].availability.asText() == 'MISSING'
         callJson.children[0].treeRoot.asBoolean()
+        def payCallJson = traceJson.roots[0].children.find { it.nodeId.asText() == '0000000000000005' }
+        payCallJson.children[0].service.asText() == 'pay'
+        payCallJson.children[0].availability.asText() == 'PRESENT'
+        payCallJson.children[0].treeRoot.asBoolean()
         traceJson.missingTrees.asLong() == 1L
 
         and: 'CALL 事务也自动进入 Transaction 报表'

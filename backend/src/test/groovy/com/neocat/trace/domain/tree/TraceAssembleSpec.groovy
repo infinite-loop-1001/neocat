@@ -60,6 +60,45 @@ class TraceAssembleSpec extends Specification {
         payRoot.treeRoot
     }
 
+    def "同时携带 parentMessageId 与 callerNodeId 时优先精确匹配来源树节点；callerNodeId 未命中时回退挂到来源树根"() {
+        given:
+        long t0 = NOW.minusSeconds(10).toEpochMilli()
+        def gw = new TraceTree(TRACE_ID, "${TRACE_ID}-a1", "${TRACE_ID}-a1", "", "", "gateway", "10.0.0.1", t0, "fp-gw", [
+                TraceFixtures.tx("a1", null, "URL", "POST /gw", "0", 80L, t0, null),
+                TraceFixtures.tx("dup", "a1", "CALL", "POST /order", "0", 40L, t0 + 5, "order"),
+        ])
+        def order = new TraceTree(TRACE_ID, "${TRACE_ID}-b1", "${TRACE_ID}-a1", "${TRACE_ID}-a1", "dup", "order", "10.0.0.2", t0 + 6, "fp-order", [
+                TraceFixtures.tx("b1", null, "URL", "POST /order", "0", 35L, t0 + 6, null),
+                TraceFixtures.tx("dup", "b1", "CALL", "POST /pay", "0", 20L, t0 + 10, "pay"),
+        ])
+        def pay = new TraceTree(TRACE_ID, "${TRACE_ID}-c1", "${TRACE_ID}-a1", "${TRACE_ID}-b1", "dup", "pay", "10.0.0.3", t0 + 12, "fp-pay", [
+                TraceFixtures.tx("c1", null, "URL", "POST /pay", "0", 15L, t0 + 12, null),
+        ])
+        def audit = new TraceTree(TRACE_ID, "${TRACE_ID}-d1", "${TRACE_ID}-a1", "${TRACE_ID}-c1", "proxy-span-9999", "audit", "10.0.0.4", t0 + 14, "fp-audit", [
+                TraceFixtures.tx("d1", null, "URL", "POST /audit", "0", 5L, t0 + 14, null),
+        ])
+        def store = Stub(RawTreeStore) {
+            findByTraceId(TRACE_ID) >> [gw, order, pay, audit]
+            relationsByTraceId(TRACE_ID) >> []
+        }
+
+        when:
+        def result = new TraceAssembler(store).assemble(TRACE_ID, NOW, RETENTION)
+
+        then: "pay 精准挂到 order 树内的 dup 节点，而不是 gateway 的 dup；audit 经非 NeoCat 代理后仍回退挂到来源树 pay 的根节点"
+        result.usable()
+        result.roots.size() == 1
+        def gwCall = result.roots[0].children.find { it.nodeId == "dup" }
+        def orderRoot = gwCall.children[0]
+        orderRoot.serviceName == "order"
+        def orderCall = orderRoot.children.find { it.nodeId == "dup" }
+        def payRoot = orderCall.children[0]
+        payRoot.serviceName == "pay"
+        payRoot.children.size() == 1
+        payRoot.children[0].serviceName == "audit"
+        payRoot.children[0].treeRoot
+    }
+
     def "从下游 messageId 反查整条 Trace 时自动定位 traceId 并回传 focusMessageId"() {
         given:
         long t0 = NOW.minusSeconds(10).toEpochMilli()

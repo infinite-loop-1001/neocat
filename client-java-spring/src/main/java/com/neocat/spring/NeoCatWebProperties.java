@@ -47,8 +47,11 @@ public class NeoCatWebProperties {
     /** 是否将当前 TraceId 同步写入 SLF4J MDC（便于业务日志关联）。 */
     private boolean mdcEnabled = true;
 
-    /** 写入 SLF4J MDC 的键名，默认 {@code neocat.traceId}。 */
+    /** 写入 SLF4J MDC 的 TraceId 键名，默认 {@code neocat.traceId}。 */
     private String mdcTraceIdKey = "neocat.traceId";
+
+    /** 写入 SLF4J MDC 的 MessageTree ID 键名，默认 {@code neocat.messageId}。 */
+    private String mdcMessageIdKey = "neocat.messageId";
 
     public boolean isEnabled() {
         return enabled;
@@ -112,5 +115,13 @@ public class NeoCatWebProperties {
 
     public void setMdcTraceIdKey(String mdcTraceIdKey) {
         this.mdcTraceIdKey = mdcTraceIdKey;
+    }
+
+    public String getMdcMessageIdKey() {
+        return mdcMessageIdKey;
+    }
+
+    public void setMdcMessageIdKey(String mdcMessageIdKey) {
+        this.mdcMessageIdKey = mdcMessageIdKey;
     }
 }

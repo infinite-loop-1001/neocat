@@ -9,7 +9,15 @@
         </span>
       </div>
       <div class="panel-head-tools">
-        <span class="status mono" :title="messageId">{{ messageId }}</span>
+        <span class="status mono" :title="`MessageTree ID: ${messageId}`">{{ messageId }}</span>
+        <router-link
+          v-if="tree?.parentMessageId"
+          class="btn btn-ghost btn-sm"
+          :to="`/message-trees/${encodeURIComponent(tree.parentMessageId)}`"
+          :title="`跳转至上游来源 MessageTree: ${tree.parentMessageId}`"
+        >
+          ← 上游 MessageTree
+        </router-link>
         <router-link
           v-if="tree?.traceId"
           class="btn btn-primary btn-sm"
@@ -51,6 +59,15 @@
           <span v-if="tree.traceId" class="trace-metric-item">
             <span>Trace ID</span>
             <span class="trace-metric-value">{{ tree.traceId }}</span>
+          </span>
+          <span v-if="tree.parentMessageId" class="trace-metric-item">
+            <span>来源 MessageTree</span>
+            <router-link
+              class="trace-metric-value mono"
+              :to="`/message-trees/${encodeURIComponent(tree.parentMessageId)}`"
+            >
+              {{ tree.parentMessageId }}
+            </router-link>
           </span>
         </div>
 

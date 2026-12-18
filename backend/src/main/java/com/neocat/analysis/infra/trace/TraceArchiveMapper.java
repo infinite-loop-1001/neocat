@@ -19,6 +19,7 @@ public interface TraceArchiveMapper {
     @Mapping(target = "fingerprint", source = "fingerprint")
     @Mapping(target = "traceId", expression = "java(traceIdOf(tree))")
     @Mapping(target = "rootMessageId", expression = "java(rootId(tree))")
+    @Mapping(target = "parentMessageId", expression = "java(parentMessageIdOf(tree))")
     @Mapping(target = "callerNodeId", expression = "java(callerNodeIdOf(tree))")
     TraceTree tree(MessageTree tree, String fingerprint);
 
@@ -32,6 +33,11 @@ public interface TraceArchiveMapper {
     default String rootId(MessageTree tree) {
         return Objects.isNull(tree.getRootMessageId()) || tree.getRootMessageId().isBlank()
                 ? "" : tree.getRootMessageId();
+    }
+
+    default String parentMessageIdOf(MessageTree tree) {
+        return Objects.isNull(tree.getParentMessageId()) || tree.getParentMessageId().isBlank()
+                ? "" : tree.getParentMessageId();
     }
 
     default String callerNodeIdOf(MessageTree tree) {

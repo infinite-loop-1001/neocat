@@ -107,20 +107,25 @@ public class TraceAssembler {
         }
 
         Map<String, TraceTreeNode> txByNodeId = Maps.newLinkedHashMap();
+        Map<String, TraceTreeNode> txByTreeAndNodeId = Maps.newLinkedHashMap();
+        Map<String, TraceTreeNode> localRootByMessageId = Maps.newLinkedHashMap();
         List<BuiltTree> builtTrees = Lists.newArrayList();
         List<TraceTreeNode> callNodes = Lists.newArrayList();
 
         for (TraceTree tree : bounded) {
-            BuiltTree built = buildLocalTree(tree, txByNodeId, callNodes);
+            BuiltTree built = buildLocalTree(tree, txByNodeId, txByTreeAndNodeId, callNodes);
             builtTrees.add(built);
+            if (CollectionUtils.isNotEmpty(built.localRoots)) {
+                localRootByMessageId.putIfAbsent(tree.getMessageId(), built.localRoots.get(0));
+            }
         }
 
         List<TraceTreeNode> roots = Lists.newArrayList();
         Map<String, TraceTreeNode> parentMap = Maps.newHashMap();
         for (BuiltTree built : builtTrees) {
-            String callerNodeId = built.tree.getCallerNodeId();
-            TraceTreeNode caller = Objects.nonNull(callerNodeId) && !callerNodeId.isBlank()
-                    ? txByNodeId.get(callerNodeId) : null;
+            TraceTreeNode caller = resolveCaller(
+                    built.tree.getParentMessageId(), built.tree.getCallerNodeId(),
+                    txByTreeAndNodeId, txByNodeId, localRootByMessageId);
             boolean attached = false;
             if (Objects.nonNull(caller) && !Objects.equals(caller.getMessageId(), built.tree.getMessageId())) {
                 for (TraceTreeNode localRoot : built.localRoots) {
@@ -150,6 +155,7 @@ public class TraceAssembler {
     }
 
     private BuiltTree buildLocalTree(TraceTree tree, Map<String, TraceTreeNode> txByNodeId,
+                                     Map<String, TraceTreeNode> txByTreeAndNodeId,
                                      List<TraceTreeNode> callNodes) {
         List<TraceNode> rawNodes = tree.getNodes();
         if (CollectionUtils.isEmpty(rawNodes)) {
@@ -197,6 +203,7 @@ public class TraceAssembler {
             localMap.putIfAbsent(node.getNodeId(), merged);
             if (Objects.equals("TRANSACTION", node.getKind())) {
                 txByNodeId.putIfAbsent(node.getNodeId(), merged);
+                txByTreeAndNodeId.putIfAbsent(treeNodeKey(tree.getMessageId(), node.getNodeId()), merged);
                 if (Objects.nonNull(node.getDownstreamService()) && !node.getDownstreamService().isBlank()) {
                     callNodes.add(merged);
                 }
@@ -290,6 +297,34 @@ public class TraceAssembler {
             cursor = parentMap.get(cursor.getMessageId());
         }
         return false;
+    }
+
+    private TraceTreeNode resolveCaller(String parentMessageId, String callerNodeId,
+                                        Map<String, TraceTreeNode> txByTreeAndNodeId,
+                                        Map<String, TraceTreeNode> txByNodeId,
+                                        Map<String, TraceTreeNode> localRootByMessageId) {
+        boolean hasParent = Objects.nonNull(parentMessageId) && !parentMessageId.isBlank();
+        boolean hasCaller = Objects.nonNull(callerNodeId) && !callerNodeId.isBlank();
+        if (hasParent && hasCaller) {
+            TraceTreeNode exact = txByTreeAndNodeId.get(treeNodeKey(parentMessageId, callerNodeId));
+            if (Objects.nonNull(exact)) {
+                return exact;
+            }
+        }
+        if (hasCaller) {
+            TraceTreeNode byNode = txByNodeId.get(callerNodeId);
+            if (Objects.nonNull(byNode)) {
+                return byNode;
+            }
+        }
+        if (hasParent) {
+            return localRootByMessageId.get(parentMessageId);
+        }
+        return null;
+    }
+
+    private String treeNodeKey(String messageId, String nodeId) {
+        return messageId + ":" + nodeId;
     }
 
     private boolean isExpired(long treeTimestamp, Instant now, Duration retention) {

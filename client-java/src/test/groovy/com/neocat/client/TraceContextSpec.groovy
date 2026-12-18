@@ -126,6 +126,29 @@ class TraceContextSpec extends Specification {
         sender.trees()*.messageId.toSet().size() == 2
     }
 
+    def 'attachTrace 支持显式记录来源 parentMessageId 与入口 rootMessageId'() {
+        given:
+        def upstreamTraceId = '4bf92f3577b34da6a3ce929d0e0e4736'
+        def callerNodeId = '00f067aa0ba902b7'
+        def parentMsgId = "${upstreamTraceId}-1111111111111111"
+        def rootMsgId = "${upstreamTraceId}-2222222222222222"
+
+        when:
+        NeoCat.attachTrace(upstreamTraceId, callerNodeId, parentMsgId, rootMsgId)
+        try (def tx = NeoCat.newTransaction('URL', 'POST /downstream')) {
+            // 业务执行
+        }
+        core.awaitFlush(2000)
+
+        then:
+        sender.trees().size() == 1
+        def tree = sender.trees()[0]
+        tree.traceId == upstreamTraceId
+        tree.callerNodeId == callerNodeId
+        tree.parentMessageId == parentMsgId
+        tree.rootMessageId == rootMsgId
+    }
+
     def '2000 层父先完成，回退、平铺及引用释放均不依赖递归'() {
         given:
         def transactions = (0..<2000).collect { new Transaction(TraceContext.current(core), 'CALL', "level-$it") }

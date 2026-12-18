@@ -107,6 +107,7 @@ export interface MessageTreeModel {
   messageId: string;
   traceId: string;
   rootMessageId?: string | null;
+  parentMessageId?: string | null;
   callerNodeId?: string | null;
   service: string;
   instance: string;

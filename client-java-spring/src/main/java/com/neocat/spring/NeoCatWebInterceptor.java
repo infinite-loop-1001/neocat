@@ -57,13 +57,22 @@ public final class NeoCatWebInterceptor implements AsyncHandlerInterceptor {
     public static final String TRANSACTION_ATTRIBUTE = "neocat.transaction";
 
     /**
-     * 默认 SLF4J MDC 键名。
+     * 默认 SLF4J MDC TraceId 键名。
      */
     public static final String DEFAULT_MDC_TRACE_ID_KEY = "neocat.traceId";
+
+    /**
+     * 默认 SLF4J MDC MessageTree ID 键名。
+     */
+    public static final String DEFAULT_MDC_MESSAGE_ID_KEY = "neocat.messageId";
 
     private static final String MDC_ACTIVE_ATTRIBUTE = "neocat.mdc.active";
 
     private static final String MDC_PREVIOUS_ATTRIBUTE = "neocat.mdc.previous";
+
+    private static final String MDC_MESSAGE_ID_ACTIVE_ATTRIBUTE = "neocat.mdc.messageId.active";
+
+    private static final String MDC_MESSAGE_ID_PREVIOUS_ATTRIBUTE = "neocat.mdc.messageId.previous";
 
     /**
      * 拦截器在 MVC 中的顺序：先于业务拦截器，保证它们抛出的异常也被记录。
@@ -78,17 +87,24 @@ public final class NeoCatWebInterceptor implements AsyncHandlerInterceptor {
 
     private final String mdcTraceIdKey;
 
+    private final String mdcMessageIdKey;
+
     public NeoCatWebInterceptor(NeoCatWebProperties properties) {
         this(properties.getCategory(), properties.getExcludeHeaders(),
-                properties.isMdcEnabled(), properties.getMdcTraceIdKey());
+                properties.isMdcEnabled(), properties.getMdcTraceIdKey(), properties.getMdcMessageIdKey());
     }
 
     public NeoCatWebInterceptor(String category, List<String> excludeHeaders) {
-        this(category, excludeHeaders, true, DEFAULT_MDC_TRACE_ID_KEY);
+        this(category, excludeHeaders, true, DEFAULT_MDC_TRACE_ID_KEY, DEFAULT_MDC_MESSAGE_ID_KEY);
     }
 
     public NeoCatWebInterceptor(String category, List<String> excludeHeaders,
                                 boolean mdcEnabled, String mdcTraceIdKey) {
+        this(category, excludeHeaders, mdcEnabled, mdcTraceIdKey, DEFAULT_MDC_MESSAGE_ID_KEY);
+    }
+
+    public NeoCatWebInterceptor(String category, List<String> excludeHeaders,
+                                boolean mdcEnabled, String mdcTraceIdKey, String mdcMessageIdKey) {
         this.category = Objects.isNull(category) || category.isBlank() ? "URL" : category;
         this.excludeHeaders = Objects.isNull(excludeHeaders)
                 ? new ArrayList<>()
@@ -96,6 +112,8 @@ public final class NeoCatWebInterceptor implements AsyncHandlerInterceptor {
         this.mdcEnabled = mdcEnabled;
         this.mdcTraceIdKey = Objects.isNull(mdcTraceIdKey) || mdcTraceIdKey.isBlank()
                 ? DEFAULT_MDC_TRACE_ID_KEY : mdcTraceIdKey.trim();
+        this.mdcMessageIdKey = Objects.isNull(mdcMessageIdKey) || mdcMessageIdKey.isBlank()
+                ? DEFAULT_MDC_MESSAGE_ID_KEY : mdcMessageIdKey.trim();
     }
 
     @Override
@@ -162,24 +180,36 @@ public final class NeoCatWebInterceptor implements AsyncHandlerInterceptor {
             return;
         }
         String traceId = NeoCat.currentTraceId();
-        if (traceId.isBlank()) {
-            return;
+        if (!traceId.isBlank()) {
+            String previous = MdcBridge.putAndCapturePrevious(mdcTraceIdKey, traceId);
+            request.setAttribute(MDC_ACTIVE_ATTRIBUTE, Boolean.TRUE);
+            if (Objects.nonNull(previous)) {
+                request.setAttribute(MDC_PREVIOUS_ATTRIBUTE, previous);
+            }
         }
-        String previous = MdcBridge.putAndCapturePrevious(mdcTraceIdKey, traceId);
-        request.setAttribute(MDC_ACTIVE_ATTRIBUTE, Boolean.TRUE);
-        if (Objects.nonNull(previous)) {
-            request.setAttribute(MDC_PREVIOUS_ATTRIBUTE, previous);
+        String messageId = NeoCat.currentMessageId();
+        if (!messageId.isBlank()) {
+            String previousMessageId = MdcBridge.putAndCapturePrevious(mdcMessageIdKey, messageId);
+            request.setAttribute(MDC_MESSAGE_ID_ACTIVE_ATTRIBUTE, Boolean.TRUE);
+            if (Objects.nonNull(previousMessageId)) {
+                request.setAttribute(MDC_MESSAGE_ID_PREVIOUS_ATTRIBUTE, previousMessageId);
+            }
         }
     }
 
     private void restoreMdc(HttpServletRequest request) {
-        if (!Boolean.TRUE.equals(request.getAttribute(MDC_ACTIVE_ATTRIBUTE))) {
-            return;
+        if (Boolean.TRUE.equals(request.getAttribute(MDC_ACTIVE_ATTRIBUTE))) {
+            request.removeAttribute(MDC_ACTIVE_ATTRIBUTE);
+            Object previous = request.getAttribute(MDC_PREVIOUS_ATTRIBUTE);
+            request.removeAttribute(MDC_PREVIOUS_ATTRIBUTE);
+            MdcBridge.restore(mdcTraceIdKey, previous instanceof String value ? value : null);
         }
-        request.removeAttribute(MDC_ACTIVE_ATTRIBUTE);
-        Object previous = request.getAttribute(MDC_PREVIOUS_ATTRIBUTE);
-        request.removeAttribute(MDC_PREVIOUS_ATTRIBUTE);
-        MdcBridge.restore(mdcTraceIdKey, previous instanceof String value ? value : null);
+        if (Boolean.TRUE.equals(request.getAttribute(MDC_MESSAGE_ID_ACTIVE_ATTRIBUTE))) {
+            request.removeAttribute(MDC_MESSAGE_ID_ACTIVE_ATTRIBUTE);
+            Object previousMessageId = request.getAttribute(MDC_MESSAGE_ID_PREVIOUS_ATTRIBUTE);
+            request.removeAttribute(MDC_MESSAGE_ID_PREVIOUS_ATTRIBUTE);
+            MdcBridge.restore(mdcMessageIdKey, previousMessageId instanceof String value ? value : null);
+        }
     }
 
     private boolean skipped(HttpServletRequest request) {

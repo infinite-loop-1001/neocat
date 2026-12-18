@@ -38,17 +38,25 @@ final class LocalMessageTree {
 
     private final String rootMessageId;
 
+    private final String parentMessageId;
+
     private final String callerNodeId;
 
     private ClientMessage message;
 
     LocalMessageTree(String service, String instance, String traceId, String messageId,
                      String rootMessageId, String callerNodeId) {
+        this(service, instance, traceId, messageId, rootMessageId, "", callerNodeId);
+    }
+
+    LocalMessageTree(String service, String instance, String traceId, String messageId,
+                     String rootMessageId, String parentMessageId, String callerNodeId) {
         this.service = Objects.requireNonNull(service);
         this.instance = Objects.requireNonNull(instance);
         this.traceId = Objects.requireNonNull(traceId);
         this.messageId = Objects.requireNonNull(messageId);
         this.rootMessageId = Objects.requireNonNullElse(rootMessageId, "");
+        this.parentMessageId = Objects.requireNonNullElse(parentMessageId, "");
         this.callerNodeId = Objects.requireNonNullElse(callerNodeId, "");
     }
 
@@ -62,6 +70,10 @@ final class LocalMessageTree {
 
     String getRootMessageId() {
         return rootMessageId;
+    }
+
+    String getParentMessageId() {
+        return parentMessageId;
     }
 
     String getCallerNodeId() {
@@ -82,7 +94,8 @@ final class LocalMessageTree {
     MessageTree toProtocol() {
         MessageTree.Builder tree = MessageTree.newBuilder().setServiceName(service).setInstanceId(instance)
                 .setTraceId(traceId).setMessageId(messageId)
-                .setRootMessageId(rootMessageId).setCallerNodeId(callerNodeId);
+                .setRootMessageId(rootMessageId).setParentMessageId(parentMessageId)
+                .setCallerNodeId(callerNodeId);
         Deque<ClientMessage> pendingMessages = new ArrayDeque<>();
         Deque<String> pendingParentNodeIds = new ArrayDeque<>();
         pendingMessages.push(Objects.requireNonNull(message));

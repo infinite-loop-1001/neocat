@@ -20,6 +20,9 @@ public class MessageTreeResponse {
     @Schema(description = "NeoCat 入口树 messageId；外部网关入口可为空", nullable = true)
     private final String rootMessageId;
 
+    @Schema(description = "直接来源（上游）MessageTree ID；入口树或上游非 NeoCat 时为空", nullable = true)
+    private final String parentMessageId;
+
     @Schema(description = "触发本次调用的上游事务节点 ID；入口树为空", nullable = true)
     private final String callerNodeId;
 

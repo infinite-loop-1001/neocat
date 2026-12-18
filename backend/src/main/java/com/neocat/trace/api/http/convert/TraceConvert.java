@@ -23,6 +23,7 @@ public interface TraceConvert {
                 tree.getMessageId(),
                 tree.effectiveTraceId(),
                 tree.getRootMessageId(),
+                tree.getParentMessageId(),
                 tree.getCallerNodeId(),
                 tree.getServiceName(),
                 tree.getInstanceId(),

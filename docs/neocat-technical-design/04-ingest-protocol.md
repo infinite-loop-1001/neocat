@@ -60,38 +60,42 @@ message IngestRequest {
 message MessageTree {
   string service_name       = 1;      // 服务唯一标识；同名即同一服务
   string instance_id        = 2;      // 通常为 IP，不强制格式
-  string message_id         = 3;      // 全局唯一；树级幂等键
-  string root_message_id    = 4;      // 跨服务 Trace 根；无上游时等于自身
-  string parent_message_id  = 5;      // 上游树；可为空
+  string message_id         = 3;      // 全局唯一；树级幂等键（SDK 默认 <trace_id>-<root_node_id>）
+  string root_message_id    = 4;      // 可选：NeoCat 入口树 message_id（入口树等于自身，跨服务透传；外部网关入口为空）
+  string parent_message_id  = 5;      // 可选：跨服务调用时的直接来源（上游）MessageTree message_id（入口树或上游非 NeoCat 时为空）
   int64  tree_timestamp     = 6;      // 树内最早节点事件时间，epoch millis
   repeated Node nodes       = 7;
+  string trace_id           = 8;      // 跨服务全链路标识（W3C 32 位小写 hex）
+  string caller_node_id     = 9;      // 触发本次调用的上游 Transaction node_id（W3C 16 位小写 hex；入口树为空）
 }
 
 message Node {
-  string node_id            = 1;      // 树内唯一
+  string node_id            = 1;      // 树内唯一（SDK 生成 W3C 16 位小写 hex）
   Kind   kind               = 2;
   string category           = 3;      // 见 §3.2
   string name               = 4;
   string status             = 5;      // "0" 成功；其他值（含 "ERROR"）非成功
   int64  timestamp          = 6;      // 事件时间，epoch millis（报表时间桶依据）
-  int64  duration_ms        = 7;      // 仅 Transaction / RemoteCall
+  int64  duration_ms        = 7;      // 仅 TRANSACTION 有意义
   string parent_node_id     = 8;      // 树内父节点；可空
 
   MetricValue metric         = 9;     // kind = METRIC
   Heartbeat   heartbeat      = 10;    // kind = HEARTBEAT（JVM）
-  RemoteCall  remote_call    = 11;    // kind = REMOTE_CALL
-  ExceptionInfo exception    = 12;    // kind = TRANSACTION 非成功时填写
+  RemoteCall  remote_call    = 11;    // kind = TRANSACTION 且为远程调用时填写
+  ExceptionInfo exception    = 12;    // kind = TRANSACTION / EVENT 非成功时填写
 
   map<string, string> tags   = 13;    // 任意附加标签
 }
 
 enum Kind {
-  UNKNOWN     = 0;
-  TRANSACTION = 1;
-  EVENT       = 2;
-  HEARTBEAT   = 3;
-  METRIC      = 4;
-  REMOTE_CALL = 5;
+  reserved 5;
+  reserved "REMOTE_CALL";
+
+  KIND_UNSPECIFIED = 0;
+  TRANSACTION      = 1;
+  EVENT            = 2;
+  HEARTBEAT        = 3;
+  METRIC           = 4;
 }
 
 message MetricValue {
@@ -179,10 +183,12 @@ diff \
 |---|---|
 | `service_name` | 服务目录、报表主键前缀 |
 | `instance_id` | 实例目录、机器维度 |
-| `message_id` | 幂等键、取样定位、Trace 起点 |
-| `root_message_id` | Trace 聚合键 |
-| `parent_message_id` | 树级父子关系 |
-| `tree_timestamp` | 迟到判定 |
+| `trace_id` | W3C 32-hex 跨服务 Trace 聚合主键 |
+| `message_id` | 单棵树全局唯一标识、幂等键、抽检下钻定位 |
+| `root_message_id` | 可选：NeoCat 入口树 `message_id`（沿链路透传） |
+| `parent_message_id` | 可选：直接来源（上游）`MessageTree` ID（通过 W3C `tracestate` `neocat=p:...` 透传） |
+| `caller_node_id` | 触发本次调用的上游 `TRANSACTION` 节点 `node_id`（W3C `traceparent` 第 3 段） |
+| `tree_timestamp` | 迟到判定与 Trace 过期计算 |
 
 ### 3.2 节点 → 分析域映射
 
@@ -378,8 +384,8 @@ Event/Metric/Heartbeat 作为原子消息挂到栈顶；无事务时独立成树
 | 发送失败 | **不抛业务异常**，本地丢弃并计数（`NeoCat.stats()` 可观测，后台线程 60s 窗限流输出脱敏 `WARN`） |
 | 队列满 | 丢弃，`NeoCat.dropped()` / `NeoCat.stats()` 可观测 |
 | 刷新线程 | 单守护线程，队列达 `batchSize` 立即唤醒 + 定时兜底双触发；发送与停机均按树数（≤200）和字节数（≤`maxBatchBytes`）双维度切批 |
-| 幂等 | `message_id` 由 SDK 生成（`service-uuid`） |
-| Trace 关联 | 业务需传入上游 `rootMessageId` / `parentMessageId`，SDK 提供 `NeoCat.attachTrace(root, parent)` |
+| 幂等 | `message_id` 由 SDK 生成（默认 `<trace_id>-<root_node_id>`） |
+| Trace 关联 | 推荐通过 W3C `NeoCat.injectTrace` / `NeoCat.extractTrace` 自动透传 `traceparent` 与 `tracestate`（`neocat=p:<parentMessageId>[;r:<rootMessageId>]`）；手工关联可用 `NeoCat.attachTrace(traceId, callerNodeId[, parentMessageId[, rootMessageId]])` |
 | 停机 | `shutdown(timeout)` 尽力发送，超时放弃；无参版本用 `sendTimeoutMillis` 作上限 |
 | 传输 | `HttpMessageSender`（JDK `HttpClient`）：`POST` + `application/x-protobuf`，超阈值自动 `Content-Encoding: gzip`，令牌走 `X-NC-Token`，解析 `IngestResponse` 回执；非 2xx / 网络失败抛异常由 SDK 吞掉并计数；**不重试** |
 
@@ -425,7 +431,7 @@ neocat.web.exclude-patterns=/actuator/**,/error,/favicon.ico
 | 自动装配 | 条件 | 作用 |
 |---|---|---|
 | `NeoCatSdkConfiguration` | Spring 应用启动 | 注册 JVM 关闭钩子，调用静态 `NeoCat.shutdown()` |
-| `NeoCatWebConfiguration` | Servlet Web 应用，`neocat.web.enabled=true`（默认） | 注册 `NeoCatWebInterceptor`（路由模板命名、入站 `extractTrace`、可选 SLF4J MDC `neocat.traceId`） |
+| `NeoCatWebConfiguration` | Servlet Web 应用，`neocat.web.enabled=true`（默认） | 注册 `NeoCatWebInterceptor`（路由模板命名、入站 `extractTrace`、可选 SLF4J MDC `neocat.traceId` 与 `neocat.messageId`） |
 | `NeoCatHeartbeatConfiguration` | `neocat.heartbeat.enabled=true`（默认） | 后台守护线程定时触发 `NeoCat.logJvmHeartbeat()`（默认 60s） |
 | `NeoCatFeignConfiguration` | 类路径存在 `feign.Client` 且开启 | 代理 OpenFeign `Client`，生成 `REMOTE_CALL` 并 `injectTrace` |
 | `NeoCatSqlConfiguration` | 类路径存在 `javax.sql.DataSource` 且开启 | CAT 风格 JDBC 代理 + SQL 归一化 + `SQL.Method` / `SQL.Database` 子事件 |

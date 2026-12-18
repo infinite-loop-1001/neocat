@@ -253,7 +253,7 @@ class HttpDtoContractSpec extends Specification {
         json.readTree(json.writeValueAsString(convert.messageTreeResponse(single))) ==
                 json.readTree('''{"messageId":"4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7",
                     "traceId":"4bf92f3577b34da6a3ce929d0e0e4736","rootMessageId":"4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7",
-                    "callerNodeId":"","service":"s","instance":"i","treeTimestamp":123,"expired":false,
+                    "parentMessageId":"","callerNodeId":"","service":"s","instance":"i","treeTimestamp":123,"expired":false,
                     "nodes":[{"nodeId":"00f067aa0ba902b7","parentNodeId":null,"kind":"TRANSACTION","category":"URL",
                     "name":"POST /a","status":"0","durationMs":45,"detail":"","timestamp":123,"downstreamService":null}]}''')
     }

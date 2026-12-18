@@ -132,7 +132,7 @@ class NeoCatApiSurfaceSpec extends Specification {
     def "记录 API 全部是静态方法"() {
         expect:
         ["newTransaction", "newRemoteCall", "logEvent", "logError", "logMetric", "logHeartbeat",
-         "logJvmHeartbeat", "attachTrace", "injectTrace", "extractTrace", "currentTraceId",
+         "logJvmHeartbeat", "attachTrace", "injectTrace", "extractTrace", "currentTraceId", "currentMessageId",
          "clearTrace", "awaitFlush", "shutdown", "dropped", "sentBatches", "stats"].every { name ->
             def methods = NeoCat.declaredMethods.findAll { it.name == name }
             !methods.empty && methods.every { Modifier.isStatic(it.modifiers) }

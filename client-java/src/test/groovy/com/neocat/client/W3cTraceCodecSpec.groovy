@@ -69,6 +69,43 @@ class W3cTraceCodecSpec extends Specification {
         entries[31] == "v32=val32"
     }
 
+    def "tracestate 中的 neocat 厂商项正确编解码 parentMessageId 与 rootMessageId，并按 W3C 规范置于头部且保留其他厂商"() {
+        given:
+        def traceId = "4bf92f3577b34da6a3ce929d0e0e4736"
+        def msgA = "${traceId}-00f067aa0ba902b7"
+        def msgB = "${traceId}-b7ad6b7169203331"
+
+        when: "在已有其他厂商与旧 neocat 条目时写入新的 neocat 厂商项"
+        def formatted = W3cTraceCodec.formatTraceStateWithNeoCat(
+                "envoy=abc,neocat=p:${msgA};r:${msgA},congo=xyz", msgB, msgA)
+        def parsed = W3cTraceCodec.parse("00-${traceId}-b7ad6b7169203331-01", formatted)
+
+        then: "最新 neocat 条目移至最左侧且去重，其他厂商顺序保持不变"
+        formatted == "neocat=p:${msgB};r:${msgA},envoy=abc,congo=xyz"
+        parsed != null
+        parsed.parentMessageId == msgB
+        parsed.rootMessageId == msgA
+        parsed.traceState == formatted
+    }
+
+    def "入站 neocat 条目中的复合 messageId 与 traceparent 的 traceId 错配时被忽略，防止跨链路污染"() {
+        given:
+        def currentTraceId = "4bf92f3577b34da6a3ce929d0e0e4736"
+        def staleTraceId = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+
+        when:
+        def parsed = W3cTraceCodec.parse(
+                "00-${currentTraceId}-00f067aa0ba902b7-01",
+                "neocat=p:${staleTraceId}-1111111111111111;r:${staleTraceId}-2222222222222222,envoy=abc")
+
+        then:
+        parsed != null
+        parsed.traceId == currentTraceId
+        parsed.callerNodeId == "00f067aa0ba902b7"
+        parsed.parentMessageId == ""
+        parsed.rootMessageId == ""
+    }
+
     def "同一请求内多次远程调用生成互不相同的 callerNodeId 写入 traceparent"() {
         given:
         def sender = new CollectingSender()

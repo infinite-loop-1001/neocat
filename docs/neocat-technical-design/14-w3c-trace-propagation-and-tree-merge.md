@@ -18,8 +18,8 @@
    - Kafka 与 RocketMQ 消费者每次消费开启独立的新 `trace_id` 与 `MessageTree`。
    - 保留 `Kafka.Producer` / `Kafka.Consumer` / `Kafka.Latency`、`RocketMQ.*` 事务记录与 `X-NC-Send-Time`（仅用于单跳端到端延迟计算）。
 5. **Trace = 多棵 `MessageTree` 的 Tree Merge 组合**：
-   - 标识划分：`trace_id`（32-hex 全链路聚合主键）、`message_id`（单棵树全局幂等键，默认 `<trace_id>-<root_node_id>`）、`root_message_id`（可选，NeoCat 入口树 ID）、`caller_node_id`（16-hex，触发本次调用的上游 `TRANSACTION` 节点的 `node_id`）、`node_id`（16-hex，树内每个消息节点唯一 ID）。
-   - `TraceAssembler` 按 `下游 MessageTree.caller_node_id == 上游 Transaction.node_id` 将整棵下游 `MessageTree` 直接嵌入上游对应调用节点下方，并精准挂接 `MISSING` / `EXPIRED` 占位子树。
+   - 标识划分：`trace_id`（32-hex 全链路聚合主键）、`message_id`（单棵树全局幂等键，默认 `<trace_id>-<root_node_id>`）、`parent_message_id`（跨服务调用时的直接来源上游 `MessageTree` ID，入口树或上游非 NeoCat 时为空）、`root_message_id`（可选，NeoCat 入口树 ID，跨服务沿链路透传）、`caller_node_id`（16-hex，触发本次调用的上游 `TRANSACTION` 节点的 `node_id`）、`node_id`（16-hex，树内每个消息节点唯一 ID）。
+   - `TraceAssembler` 优先按 `(parent_message_id, caller_node_id)` / `caller_node_id == 上游 Transaction.node_id` 将整棵下游 `MessageTree` 直接嵌入上游对应调用节点下方；当 `caller_node_id` 缺失或经非 NeoCat 代理未命中时按 `parent_message_id` 回退挂至来源树根节点下，并精准挂接 `MISSING` / `EXPIRED` 占位子树。
 6. **前后端双入口分离**：
    - **监控指标抽检入口**：`GET /api/message-trees/{messageId}` → `/message-trees/:messageId` —— 只查并展示当前服务的独立 `MessageTree`（支持一键跳转完整 Trace）。
    - **独立 Trace 查询入口**：`GET /api/traces/{id}` → `/trace` 与 `/trace/:traceId` —— 组装并展示完整跨服务组合调用树（支持反向钻入任意服务的单服务 `MessageTree`）。
@@ -43,9 +43,10 @@
 | 出站 `injectTrace` | `traceparent` 第 2 段（32-hex） | 当前 `MessageTree.trace_id` |
 | 出站 `injectTrace` | `traceparent` 第 3 段（16-hex） | 栈顶当前 `Transaction`（例如 OpenFeign 的 `CALL` Transaction）的 `node_id` |
 | 出站 `injectTrace` | `traceparent` 第 4 段（2-hex flags） | 有上游时原样透传；新建链路默认 `01`（注意：NeoCat 始终全量采集本地树，不因上游 `00` 丢弃统计，也不擅自改写下游采样位） |
-| 出站 `injectTrace` | `tracestate` | 有上游有效 `traceparent` 时原样保序透传；上游 `traceparent` 缺失或非法时丢弃旧 `tracestate` |
+| 出站 `injectTrace` | `tracestate` | 头部写入 `neocat=p:<message_id>[;r:<root_message_id>]`（替换旧 `neocat` 条目）；有上游有效 `traceparent` 时保序透传其他厂商条目；上游 `traceparent` 缺失或非法时丢弃旧厂商条目，仅写当前 `neocat` 条目 |
 | 入站 `extractTrace` | `traceparent` 第 2 段（32-hex） | 绑定为本棵 `MessageTree.trace_id` |
 | 入站 `extractTrace` | `traceparent` 第 3 段（16-hex） | 绑定为本棵 `MessageTree.caller_node_id` |
+| 入站 `extractTrace` | `tracestate` 中 `neocat` 项 | 提取 `p:` 绑定为 `MessageTree.parent_message_id`、`r:` 绑定为 `MessageTree.root_message_id`（复合 ID 前缀与 `trace_id` 不一致时忽略，防跨链路污染） |
 
 ### 2.3 W3C 校验与容错硬规则
 
@@ -68,8 +69,8 @@ message MessageTree {
   string service_name      = 1;  // 服务唯一标识；同名即同一服务
   string instance_id       = 2;  // 通常为 IP，不强制格式
   string message_id        = 3;  // 全局唯一；树级幂等键（SDK 默认 <trace_id>-<root_node_id>）
-  string root_message_id   = 4;  // 可选：NeoCat 入口树 message_id（与 trace_id 区分；外部网关入口可为空）
-  string parent_message_id = 5;  // 可选：兼容保留字段，跨服务组装以 caller_node_id 为准
+  string root_message_id   = 4;  // 可选：NeoCat 入口树 message_id（入口树等于自身，跨服务透传；外部网关入口为空）
+  string parent_message_id = 5;  // 可选：跨服务调用时的直接来源（上游）MessageTree message_id（入口树或上游非 NeoCat 时为空）
   int64  tree_timestamp    = 6;  // 树内最早节点事件时间（epoch millis）
   repeated Node nodes      = 7;
   string trace_id          = 8;  // 跨服务全链路标识（W3C 32 位小写 hex）
@@ -136,6 +137,7 @@ enum Kind {
   "messageId": "4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7",
   "traceId": "4bf92f3577b34da6a3ce929d0e0e4736",
   "rootMessageId": "4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7",
+  "parentMessageId": "",
   "callerNodeId": "",
   "service": "order",
   "instance": "10.0.0.8",
@@ -264,7 +266,7 @@ enum Kind {
    - `SeriesView.vue` 与 `ProblemView.vue` 的抽检记录点击跳转 `/message-trees/:messageId`。
 2. **单服务 `MessageTreeView.vue`**：
    - 调用 `GET /api/message-trees/{messageId}`，展示当前服务的完整本地调用树（层次缩进、耗时占比、瀑布条、异常/慢调用分级、明细）。
-   - 顶部展示 `service`、`instance`、`messageId`、`traceId` 以及「查看完整跨服务 Trace →」跳转按钮。
+   - 顶部展示 `service`、`instance`、`messageId`、`traceId`、`parentMessageId`（来源 `MessageTree` 可点击直达上游单服务树）以及「查看完整跨服务 Trace →」跳转按钮。
 3. **跨服务 `TraceView.vue`**：
    - 顶部提供 `traceId` / `messageId` 搜索栏与汇总条（总耗时、涉及服务数、节点总数、异常 / 缺失数、截断提示）。
    - 渲染合并后的统一树形瀑布表：
@@ -281,10 +283,10 @@ enum Kind {
 1. **`client-java`**：
    - `W3cTraceContext`、`W3cTraceCodec`、`TraceIds`（无锁 `ThreadLocalRandom` 生成 32-hex `traceId` / 16-hex `nodeId`，保证非全 0）。
    - `ClientMessage`：`nodeId` 使用 16-hex ID。
-   - `TraceContext`：持有 `traceId`、`callerNodeId`、`traceFlags`、`traceState`、`rootMessageId`；`injectTrace` 取 `stack.peek().getNodeId()` 输出 W3C `traceparent`（及透传 `tracestate`）；`extractTrace` 解析 W3C `traceparent` + `tracestate`；`currentTraceId()` 返回 32-hex `traceId`。
+   - `TraceContext`：持有 `traceId`、`callerNodeId`、`parentMessageId`、`rootMessageId`、`traceFlags`、`traceState`；`injectTrace` 取 `stack.peek().getNodeId()` 输出 W3C `traceparent`，并在 `tracestate` 头部写入 `neocat=p:<messageId>[;r:<rootMessageId>]`（同时保序透传其他厂商条目）；`extractTrace` 解析 W3C `traceparent` + `tracestate`（含 `neocat` 项）；`currentTraceId()` 返回 32-hex `traceId`，`currentMessageId()` 返回当前活动树的 `messageId`。
    - `RemoteCallHandle`：底层构造 `Kind.TRANSACTION`（`category = "CALL"`，附带 `downstreamService` / `downstreamAddress` / `callType`）。
-   - `LocalMessageTree`：`messageId = traceId + "-" + rootNodeId`；`toProtocol()` 写入 `trace_id`、`caller_node_id`、`message_id`、`root_message_id`，并在存在 `downstreamService` 时填充 `Node.remote_call`。
+   - `LocalMessageTree`：`messageId = traceId + "-" + rootNodeId`；`toProtocol()` 写入 `trace_id`、`caller_node_id`、`message_id`、`root_message_id`、`parent_message_id`，并在存在 `downstreamService` 时填充 `Node.remote_call`。
 2. **`client-java-spring`**：
-   - `NeoCatWebInterceptor`：入站读取 `traceparent` 与多值 `tracestate`（`request.getHeaders("tracestate")` 合并），MDC `neocat.traceId` 写入 32-hex `traceId`。
+   - `NeoCatWebInterceptor`：入站读取 `traceparent` 与多值 `tracestate`（`request.getHeaders("tracestate")` 合并），SLF4J MDC 同步写入 `neocat.traceId`（32-hex `traceId`）与 `neocat.messageId`（当前 `MessageTree` ID），结束后成对恢复原值。
    - `NeoCatFeignClient`：创建带下游信息的 `CALL` Transaction 后注入 W3C `traceparent` / `tracestate`。
    - `NeoCatKafkaProducerProxy`、`NeoCatKafkaRecordInterceptor`、`NeoCatRocketMqSendHook`、`NeoCatRocketMqConsumeHook`：各自开启独立 Transaction 并通过 `X-NC-Send-Time` 计算单跳延迟。

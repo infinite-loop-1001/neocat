@@ -309,7 +309,12 @@ async function userJourney() {
   assert(missing, "独立 Trace 组装应包含缺失节点");
   const embeddedPay = findService(trace.roots, "pay");
   assert(embeddedPay && embeddedPay.treeRoot === true, "下游 pay MessageTree 应直接嵌在对应调用节点下");
-  ok("独立 Trace 查询支持跨服务 Tree Merge 组装与缺失节点表达");
+  const payTree = await get(`/message-trees/${embeddedPay.messageId}`);
+  assert(
+    payTree.parentMessageId === messageTree.messageId,
+    "下游 pay MessageTree 应记录直接来源上游 order 的 parentMessageId"
+  );
+  ok("独立 Trace 查询支持跨服务 Tree Merge 组装、缺失节点表达与来源 parentMessageId 回溯");
 
   const expiring = samples.find((s) => !s.traceAvailable);
   await expectError(get(`/message-trees/${expiring.messageId}`), "TRACE_EXPIRED", "过期 MessageTree");
