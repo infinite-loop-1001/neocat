@@ -23,6 +23,7 @@ import java.sql.Date;
 import java.sql.Timestamp;
 import java.time.LocalDate;
 import java.time.ZoneId;
+import java.time.temporal.ChronoUnit;
 import java.util.Locale;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicLong;
@@ -127,7 +128,8 @@ public class JdbcReportBucketSink implements ReportBucketSinkPort {
                 Objects.isNull(row.key().getProblemCategory()) ? "" : row.key().getProblemCategory(),
                 Objects.isNull(row.key().getMetricLabels()) ? "" : row.key().getMetricLabels(),
                 Objects.equals(row.level(), AggregationLevel.DAY) || Objects.equals(row.level(), AggregationLevel.WEEK) || Objects.equals(row.level(), AggregationLevel.MONTH)
-                        ? Date.valueOf(row.bucketStart().atZone(zone.get()).toLocalDate()) : Timestamp.from(row.bucketStart()),
+                        ? Date.valueOf(row.bucketStart().atZone(zone.get()).toLocalDate())
+                        : Timestamp.from(row.bucketStart().truncatedTo(ChronoUnit.SECONDS)),
                 row.count(),
                 row.failCount(),
                 row.durationSum(),
@@ -137,7 +139,7 @@ public class JdbcReportBucketSink implements ReportBucketSinkPort {
                 row.valueCount(),
                 toArrayLiteral(row.distribution().segments()),
                 row.coveredSeconds(), row.valueLast(),
-                Objects.isNull(row.valueLastTime()) ? null : Timestamp.from(row.valueLastTime()),
+                Objects.isNull(row.valueLastTime()) ? null : Timestamp.from(row.valueLastTime().truncatedTo(ChronoUnit.MILLIS)),
                 Objects.equals(row.level(), AggregationLevel.MINUTE) || Objects.equals(row.level(), AggregationLevel.HOUR) ? snapshotSource : "global-rollup-v1",
                 Objects.equals(row.level(), AggregationLevel.MINUTE) || Objects.equals(row.level(), AggregationLevel.HOUR) ? version : globalVersion,
                 row.valueCountMissing() || Objects.equals(row.key().getKind(), SeriesKind.METRIC) && row.valueCount() == 0 ? 1 : 0
@@ -185,38 +187,50 @@ public class JdbcReportBucketSink implements ReportBucketSinkPort {
                 bucketColumn + " >= ? AND " + bucketColumn + " < ?"), bucketColumn, bucketColumn);
 
         boolean dateBucket = Objects.equals(level, AggregationLevel.DAY) || Objects.equals(level, AggregationLevel.WEEK) || Objects.equals(level, AggregationLevel.MONTH);
-        Object lower = dateBucket ? Date.valueOf(from.atZone(zone.get()).toLocalDate()) : Timestamp.from(from);
-        Object upper = dateBucket ? Date.valueOf(to.atZone(zone.get()).toLocalDate()) : Timestamp.from(to);
+        Object lower = dateBucket ? Date.valueOf(from.atZone(zone.get()).toLocalDate()) : toDateTimeBound(from);
+        Object upper = dateBucket ? Date.valueOf(to.atZone(zone.get()).toLocalDate()) : toDateTimeBound(to);
         return jdbc.query(sql, new BucketRowMapper(level, zone.get()), lower, upper, lower, upper, lower, upper);
     }
 
     @Override
     public long evictMinuteBucketsBefore(Instant threshold) {
-        return evict("nc_minute_bucket", "minute", threshold);
+        return evict("nc_minute_bucket", "minute", toDateTimeBound(threshold));
     }
 
     @Override
     public long evictHourBucketsBefore(Instant threshold) {
-        return evict("nc_hour_bucket", "hour", threshold);
+        return evict("nc_hour_bucket", "hour", toDateTimeBound(threshold));
     }
 
     @Override
     public long evictLongTermBucketsBefore(Instant threshold) {
-        return evict("nc_day_bucket", "day", threshold)
-                + evict("nc_week_bucket", "week_start", threshold)
-                + evict("nc_month_bucket", "month_start", threshold);
+        Date cutoff = Date.valueOf(threshold.atZone(zone.get()).toLocalDate());
+        return evict("nc_day_bucket", "day", cutoff)
+                + evict("nc_week_bucket", "week_start", cutoff)
+                + evict("nc_month_bucket", "month_start", cutoff);
     }
 
-    private long evict(String table, String bucketColumn, Instant threshold) {
+    private long evict(String table, String bucketColumn, Object threshold) {
         Integer count = jdbc.queryForObject(
                 "SELECT count() FROM neocat.%s WHERE %s < ?".formatted(table, bucketColumn),
-                Integer.class, Timestamp.from(threshold));
+                Integer.class, threshold);
         if (Objects.isNull(count) || count == 0) {
             return 0;
         }
         jdbc.update("ALTER TABLE neocat.%s DELETE WHERE %s < ?".formatted(table, bucketColumn),
-                Timestamp.from(threshold));
+                threshold);
         return count;
+    }
+
+    /**
+     * ClickHouse {@code DateTime('UTC')} 列只接受整秒字面量；带小数秒的字符串会触发 Code 53 类型不匹配。
+     * 对整秒列做 {@code >= x} 或 {@code < x} 比较时，非整秒边界向上取整到下一整秒与原不等式严格等价。
+     */
+    private static Timestamp toDateTimeBound(Instant instant) {
+        Instant normalized = instant.getNano() > 0
+                ? instant.truncatedTo(ChronoUnit.SECONDS).plusSeconds(1)
+                : instant.truncatedTo(ChronoUnit.SECONDS);
+        return Timestamp.from(normalized);
     }
 
     private static String tableOf(AggregationLevel level) {

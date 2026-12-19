@@ -108,8 +108,8 @@ public class JdbcClickHouseReportQuery implements ClickHouseReportQuery {
         List<Object> args = new ArrayList<>();
         args.add(service);
         args.add(kind);
-        Object lower = Objects.equals(level, AggregationLevel.DAY) ? Date.valueOf(from.atZone(zone.get()).toLocalDate()) : Timestamp.from(from);
-        Object upper = Objects.equals(level, AggregationLevel.DAY) ? Date.valueOf(to.atZone(zone.get()).toLocalDate()) : Timestamp.from(to);
+        Object lower = Objects.equals(level, AggregationLevel.DAY) ? Date.valueOf(from.atZone(zone.get()).toLocalDate()) : toDateTimeBound(from);
+        Object upper = Objects.equals(level, AggregationLevel.DAY) ? Date.valueOf(to.atZone(zone.get()).toLocalDate()) : toDateTimeBound(to);
         args.add(lower);
         args.add(upper);
         // Snapshot branches are filtered before GROUP BY, avoiding a scan of all retained services.
@@ -151,8 +151,8 @@ public class JdbcClickHouseReportQuery implements ClickHouseReportQuery {
                         )
                         ORDER BY instance
                         """, String.class,
-                service, kind, Timestamp.from(from), Timestamp.from(to),
-                service, kind, Timestamp.from(from), Timestamp.from(to),
+                service, kind, toDateTimeBound(from), toDateTimeBound(to),
+                service, kind, toDateTimeBound(from), toDateTimeBound(to),
                 service, kind, Date.valueOf(from.atZone(zone.get()).toLocalDate()),
                 Date.valueOf(to.atZone(zone.get()).toLocalDate()));
     }
@@ -173,8 +173,8 @@ public class JdbcClickHouseReportQuery implements ClickHouseReportQuery {
                         )
                         ORDER BY type
                         """, String.class,
-                service, kind, Timestamp.from(from), Timestamp.from(to),
-                service, kind, Timestamp.from(from), Timestamp.from(to),
+                service, kind, toDateTimeBound(from), toDateTimeBound(to),
+                service, kind, toDateTimeBound(from), toDateTimeBound(to),
                 service, kind, Date.valueOf(from.atZone(zone.get()).toLocalDate()),
                 Date.valueOf(to.atZone(zone.get()).toLocalDate()));
     }
@@ -196,8 +196,8 @@ public class JdbcClickHouseReportQuery implements ClickHouseReportQuery {
                 )
                 """.formatted(nameColumn, nameColumn, nameColumn));
         List<Object> args = new ArrayList<>(List.of(
-                service, kind, Timestamp.from(from), Timestamp.from(to),
-                service, kind, Timestamp.from(from), Timestamp.from(to),
+                service, kind, toDateTimeBound(from), toDateTimeBound(to),
+                service, kind, toDateTimeBound(from), toDateTimeBound(to),
                 service, kind, Date.valueOf(from.atZone(zone.get()).toLocalDate()),
                 Date.valueOf(to.atZone(zone.get()).toLocalDate())));
         if (Objects.nonNull(type)) {
@@ -226,8 +226,15 @@ public class JdbcClickHouseReportQuery implements ClickHouseReportQuery {
                           AND event_time >= ? AND event_time < ?
                         """, Integer.class,
                 service,
-                Timestamp.from(from), Timestamp.from(to));
+                toDateTimeBound(from), toDateTimeBound(to));
         return Objects.nonNull(count) && count > 0;
+    }
+
+    private static Timestamp toDateTimeBound(Instant instant) {
+        Instant normalized = instant.getNano() > 0
+                ? instant.truncatedTo(ChronoUnit.SECONDS).plusSeconds(1)
+                : instant.truncatedTo(ChronoUnit.SECONDS);
+        return Timestamp.from(normalized);
     }
 
     /**

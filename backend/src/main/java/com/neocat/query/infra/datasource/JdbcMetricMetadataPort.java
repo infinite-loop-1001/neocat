@@ -43,7 +43,7 @@ public  class JdbcMetricMetadataPort implements MetricMetadataPort {
             return new Entry(rs.getString("service"), rs.getString("metric_name"),
                     rs.getTimestamp("hour").toInstant(), rs.getString("labels"), labels,
                     rs.getBoolean("is_merged"), rs.getLong("report_count"), rs.getString("source"));
-        }, service, metric, Timestamp.from(to), Timestamp.from(from.truncatedTo(ChronoUnit.HOURS))));
+        }, service, metric, toDateTimeBound(to), Timestamp.from(from.truncatedTo(ChronoUnit.HOURS))));
         result.addAll(memory.entries(from, to).stream().filter(e -> Objects.equals(e.getService(), service) && Objects.equals(e.getMetric(), metric)).toList());
 
         @Getter
@@ -69,5 +69,12 @@ public  class JdbcMetricMetadataPort implements MetricMetadataPort {
                             a.isMerged() || b.isMerged(), Math.max(a.getVersion(), b.getVersion()), a.getSource()));
         }
         return List.copyOf(deduplicated.values());
+    }
+
+    private static Timestamp toDateTimeBound(Instant instant) {
+        Instant normalized = instant.getNano() > 0
+                ? instant.truncatedTo(ChronoUnit.SECONDS).plusSeconds(1)
+                : instant.truncatedTo(ChronoUnit.SECONDS);
+        return Timestamp.from(normalized);
     }
 }

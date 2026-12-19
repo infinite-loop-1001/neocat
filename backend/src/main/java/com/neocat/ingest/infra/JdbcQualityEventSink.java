@@ -9,6 +9,7 @@ import org.springframework.stereotype.Component;
 import javax.sql.DataSource;
 import java.sql.Timestamp;
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.Objects;
 import org.springframework.beans.factory.annotation.Autowired;
 
@@ -31,7 +32,7 @@ public class JdbcQualityEventSink implements QualityEventSink {
                 INSERT INTO neocat.nc_quality_event
                 (event_time, event_type, service, message_id, detail, count)
                 VALUES (?, ?, ?, ?, ?, 1)
-                """, Timestamp.from(at), type.name(), Objects.isNull(serviceName) ? "" : serviceName,
+                """, Timestamp.from(at.truncatedTo(ChronoUnit.SECONDS)), type.name(), Objects.isNull(serviceName) ? "" : serviceName,
                 Objects.isNull(messageId) ? "" : messageId, Objects.isNull(detail) ? "" : detail);
     }
 }

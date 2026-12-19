@@ -15,8 +15,9 @@ public class ClickHouseConnection {
     public DataSource clickHouseDataSource(@Value("${neocat.clickhouse.url}") String url,
                                            @Value("${neocat.clickhouse.username}") String username,
                                            @Value("${neocat.clickhouse.password}") String password) {
-        return DataSourceBuilder.create().driverClassName("com.clickhouse.jdbc.ClickHouseDriver")
+        DataSource raw = DataSourceBuilder.create().driverClassName("com.clickhouse.jdbc.ClickHouseDriver")
                 .url(url).username(username).password(password).build();
+        return new ClickHouseTemporalBindingDataSource(raw);
     }
     @Bean
     public RawTreeQuery rawTreeQuery(@Qualifier("clickHouseDataSource")

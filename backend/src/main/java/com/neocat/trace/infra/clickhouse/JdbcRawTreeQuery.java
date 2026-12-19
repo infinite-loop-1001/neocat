@@ -3,6 +3,7 @@ package com.neocat.trace.infra.clickhouse;
 import java.sql.ResultSet;
 import java.sql.Timestamp;
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Objects;
 
@@ -44,7 +45,7 @@ public class JdbcRawTreeQuery implements RawTreeQuery {
                 """,
                 row.getService(), row.getInstance(), row.getTraceId(), row.getMessageId(),
                 row.getRootMessageId(), row.getParentMessageId(), row.getCallerNodeId(),
-                Timestamp.from(row.getTreeTimestamp()), row.getFingerprint(), row.getPayload());
+                Timestamp.from(row.getTreeTimestamp().truncatedTo(ChronoUnit.MILLIS)), row.getFingerprint(), row.getPayload());
     }
 
     @Override
@@ -57,7 +58,7 @@ public class JdbcRawTreeQuery implements RawTreeQuery {
                 """,
                 row.getTraceId(), row.getMessageId(), row.getRootMessageId(),
                 row.getParentMessageId(), row.getCallerNodeId(),
-                row.getService(), row.getInstance(), Timestamp.from(row.getTreeTimestamp()));
+                row.getService(), row.getInstance(), Timestamp.from(row.getTreeTimestamp().truncatedTo(ChronoUnit.MILLIS)));
     }
 
     @Override
@@ -106,7 +107,7 @@ public class JdbcRawTreeQuery implements RawTreeQuery {
                 WHERE service = ? AND tree_timestamp >= ? AND tree_timestamp < ?
                 ORDER BY tree_timestamp DESC
                 """, TREE_ROW_MAPPER, service,
-                Timestamp.from(from), Timestamp.from(to));
+                toDateTime64MillisBound(from), toDateTime64MillisBound(to));
     }
 
     @Override
@@ -174,14 +175,21 @@ public class JdbcRawTreeQuery implements RawTreeQuery {
     public List<String> deleteTreesOlderThan(Instant threshold) {
         List<String> ids = jdbc.queryForList("""
                 SELECT message_id FROM neocat.nc_raw_tree WHERE tree_timestamp < ?
-                """, String.class, Timestamp.from(threshold));
+                """, String.class, toDateTime64MillisBound(threshold));
 
         if (CollectionUtils.isEmpty(ids)) {
             return Lists.newArrayList();
         }
         jdbc.update("ALTER TABLE neocat.nc_raw_tree DELETE WHERE tree_timestamp < ?",
-                Timestamp.from(threshold));
+                toDateTime64MillisBound(threshold));
         return ids;
+    }
+
+    private static Timestamp toDateTime64MillisBound(Instant instant) {
+        Instant normalized = (instant.getNano() % 1_000_000) > 0
+                ? instant.truncatedTo(ChronoUnit.MILLIS).plusMillis(1)
+                : instant.truncatedTo(ChronoUnit.MILLIS);
+        return Timestamp.from(normalized);
     }
 
     static String extractTraceIdPrefix(String messageId) {

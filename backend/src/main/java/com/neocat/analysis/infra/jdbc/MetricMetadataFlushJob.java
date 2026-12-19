@@ -41,7 +41,7 @@ public class MetricMetadataFlushJob {
         var entries = memory.entries(Instant.EPOCH, now.plusSeconds(3600));
         if (CollectionUtils.isEmpty(entries)) return;
         List<Object[]> rows = entries.stream().map(e -> {
-            try { return new Object[] { e.getService(), e.getMetric(), Timestamp.from(e.getHour()), e.getCanonicalLabels(),
+            try { return new Object[] { e.getService(), e.getMetric(), Timestamp.from(e.getHour().truncatedTo(ChronoUnit.SECONDS)), e.getCanonicalLabels(),
                     json.writeValueAsString(e.getLabels()), e.isMerged() ? 1 : 0, e.getVersion(), e.getSource() }; }
             catch (Exception ex) { throw new IllegalStateException("Metric metadata serialization failed", ex); }
         }).toList();
