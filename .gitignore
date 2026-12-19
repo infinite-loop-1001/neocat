@@ -23,6 +23,16 @@ front/dist/
 front/.env.local
 front/.env.*.local
 
+### e2e ###
+e2e/node_modules/
+e2e/.auth/
+e2e/.env
+e2e/.env.*
+!e2e/.env.example
+e2e/test-results/
+e2e/playwright-report/
+e2e/blob-report/
+
 ### Others ###
 data/
 *.log
