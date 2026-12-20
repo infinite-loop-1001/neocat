@@ -24,10 +24,12 @@ message IngestRequest {
 }
 
 message MessageTree {
+  reserved 4;
+  reserved "root_message_id";
+
   string service_name      = 1;  // 服务唯一标识；同名即同一服务
   string instance_id       = 2;  // 通常为 IP，不强制格式
   string message_id        = 3;  // 全局唯一；树级幂等键（SDK 默认 <trace_id>-<root_node_id>）
-  string root_message_id   = 4;  // 可选：NeoCat 入口树 message_id（入口树等于自身，跨服务透传；外部网关入口为空）
   string parent_message_id = 5;  // 可选：跨服务调用时的直接来源（上游）MessageTree message_id（入口树或上游非 NeoCat 时为空）
   int64  tree_timestamp    = 6;  // 树内最早节点事件时间（epoch millis）
   repeated Node nodes      = 7;

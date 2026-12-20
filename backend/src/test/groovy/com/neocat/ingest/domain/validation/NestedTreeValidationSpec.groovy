@@ -14,7 +14,7 @@ class NestedTreeValidationSpec extends Specification {
     }
 
     static MessageTree tree(List<RawNode> nodes) {
-        new MessageTree('s', 'i', 'm', 'm', null, 1, nodes)
+        new MessageTree('s', 'i', 'm', 'm', null, '', 1, nodes)
     }
 
     def '接受多层父子节点，父节点无需出现在子节点之前，兼容历史平铺树'() {

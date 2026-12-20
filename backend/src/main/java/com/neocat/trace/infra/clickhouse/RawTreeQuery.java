@@ -44,7 +44,7 @@ public interface RawTreeQuery {
     /** 便捷转换：关系行 → 领域对象。 */
     static TraceRelation toDomain(TraceRelationRow row) {
         return new TraceRelation(
-                row.getTraceId(), row.getMessageId(), row.getRootMessageId(),
+                row.getTraceId(), row.getMessageId(),
                 row.getParentMessageId(), row.getCallerNodeId(),
                 row.getService(), row.getInstance(), row.getTreeTimestamp().toEpochMilli());
     }

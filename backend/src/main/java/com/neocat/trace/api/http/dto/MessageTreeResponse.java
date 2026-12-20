@@ -17,9 +17,6 @@ public class MessageTreeResponse {
     @Schema(description = "所属 W3C 全链路 traceId（32 位小写十六进制）")
     private final String traceId;
 
-    @Schema(description = "NeoCat 入口树 messageId；外部网关入口可为空", nullable = true)
-    private final String rootMessageId;
-
     @Schema(description = "直接来源（上游）MessageTree ID；入口树或上游非 NeoCat 时为空", nullable = true)
     private final String parentMessageId;
 

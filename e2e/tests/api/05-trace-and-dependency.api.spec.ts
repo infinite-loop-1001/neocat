@@ -23,7 +23,6 @@ interface DependencyRow {
 interface MessageTreeResponse {
   messageId: string;
   traceId: string;
-  rootMessageId: string | null;
   parentMessageId: string | null;
   callerNodeId: string | null;
   service: string;
@@ -105,7 +104,6 @@ test.describe("05 Trace Assembly & Dependency Graph", () => {
           instanceId: "up-1",
           traceId,
           messageId: upMsgId,
-          rootMessageId: upMsgId,
           nodes: [
             txNode({ nodeId: upRootId, category: "URL", name: "/e2e/checkout", timestamp: ts[i], durationMs: 80 }),
             txNode({
@@ -136,7 +134,6 @@ test.describe("05 Trace Assembly & Dependency Graph", () => {
             instanceId: "down-1",
             traceId,
             messageId: messageIdOf(traceId, downRootId),
-            rootMessageId: upMsgId,
             parentMessageId: upMsgId,
             callerNodeId: callNodeId,
             nodes: [
@@ -221,7 +218,6 @@ test.describe("05 Trace Assembly & Dependency Graph", () => {
       instanceId: "a-1",
       traceId,
       messageId: msgA,
-      rootMessageId: msgA,
       nodes: [
         txNode({ nodeId: aRootId, category: "URL", name: "/api/a", timestamp: baseTs, durationMs: 120 }),
         txNode({
@@ -241,7 +237,6 @@ test.describe("05 Trace Assembly & Dependency Graph", () => {
       instanceId: "b-1",
       traceId,
       messageId: msgB,
-      rootMessageId: msgA,
       parentMessageId: msgA,
       callerNodeId: aCallId,
       nodes: [
@@ -263,7 +258,6 @@ test.describe("05 Trace Assembly & Dependency Graph", () => {
       instanceId: "c-1",
       traceId,
       messageId: msgC,
-      rootMessageId: msgA,
       parentMessageId: msgB,
       callerNodeId: bCallId,
       nodes: [
@@ -276,7 +270,7 @@ test.describe("05 Trace Assembly & Dependency Graph", () => {
     expect(ingestRes.httpStatus).toBe(202);
     expect(ingestRes.body.acceptedTrees).toBe(3);
 
-    // 1. 单服务 MessageTree 隔离：只返回 B 的本地节点，并持久化回显 parentMessageId / rootMessageId / callerNodeId
+    // 1. 单服务 MessageTree 隔离：只返回 B 的本地节点，并持久化回显 parentMessageId / callerNodeId
     const treeBView = await waitUntil(
       async () => {
         const r = await request.get(`/api/message-trees/${encodeURIComponent(msgB)}`);
@@ -291,7 +285,6 @@ test.describe("05 Trace Assembly & Dependency Graph", () => {
 
     expect(treeBView.messageId).toBe(msgB);
     expect(treeBView.traceId).toBe(traceId);
-    expect(treeBView.rootMessageId).toBe(msgA);
     expect(treeBView.parentMessageId).toBe(msgA);
     expect(treeBView.callerNodeId).toBe(aCallId);
     expect(treeBView.service).toBe(svcB);
@@ -368,7 +361,6 @@ test.describe("05 Trace Assembly & Dependency Graph", () => {
         instanceId: "a-1",
         traceId,
         messageId: msgA,
-        rootMessageId: msgA,
         nodes: [
           txNode({ nodeId: aRootId, category: "URL", name: "/entry", timestamp: baseTs, durationMs: 150 }),
           txNode({
@@ -396,7 +388,6 @@ test.describe("05 Trace Assembly & Dependency Graph", () => {
         instanceId: "b-1",
         traceId,
         messageId: msgB,
-        rootMessageId: msgA,
         parentMessageId: msgA,
         callerNodeId: sharedCallNodeId,
         nodes: [
@@ -417,7 +408,6 @@ test.describe("05 Trace Assembly & Dependency Graph", () => {
         instanceId: "c-1",
         traceId,
         messageId: msgC,
-        rootMessageId: msgA,
         parentMessageId: msgB,
         callerNodeId: sharedCallNodeId,
         nodes: [
@@ -476,7 +466,6 @@ test.describe("05 Trace Assembly & Dependency Graph", () => {
         instanceId: "lu-1",
         traceId: legacyTraceId,
         messageId: legacyUpMsg,
-        rootMessageId: legacyUpMsg,
         nodes: [
           txNode({ nodeId: legacyUpRoot, category: "URL", name: "/legacy-up", timestamp: baseTs, durationMs: 60 }),
           txNode({
@@ -495,7 +484,6 @@ test.describe("05 Trace Assembly & Dependency Graph", () => {
         instanceId: "ld-1",
         traceId: legacyTraceId,
         messageId: legacyDownMsg,
-        rootMessageId: legacyUpMsg,
         // 刻意不填 parentMessageId，验证向后兼容回退
         callerNodeId: legacyCallId,
         nodes: [

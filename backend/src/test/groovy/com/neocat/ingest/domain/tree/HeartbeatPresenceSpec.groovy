@@ -36,7 +36,7 @@ class HeartbeatPresenceSpec extends Specification {
         def node = template.getNodes()[0]
         def makeTree = { Map values ->
             def replacement = new RawNode(node.getNodeId(),node.getKind(),node.getCategory(),node.getName(),node.getStatus(),node.getTimestamp(),node.getDurationMs(),node.getParentNodeId(),node.getMetric(),new HeartbeatValue(values),node.getRemoteCall(),node.getException(),node.getTags())
-            new MessageTree(template.getServiceName(),template.getInstanceId(),template.getMessageId(),template.getRootMessageId(),template.getParentMessageId(),template.getTreeTimestamp(),[replacement])
+            new MessageTree(template.getServiceName(),template.getInstanceId(),template.getTraceId(),template.getMessageId(),template.getParentMessageId(),template.getCallerNodeId(),template.getTreeTimestamp(),[replacement])
         }
         def calculator = new FingerprintCalculator()
         def legacy = new HeartbeatValue(1,2,3,4,5)

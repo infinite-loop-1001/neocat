@@ -34,9 +34,10 @@ Trace 不是一次 HTTP 上报的对象，而是平台依据追踪 ID 将多个�
 
 - `serviceName`；
 - `instanceId`；
+- `traceId`（W3C 32-hex 全链路标识）；
 - 全局唯一 `messageId`；
-- `rootMessageId`；
-- `parentMessageId`；
+- `parentMessageId`（跨服务直接来源树 ID，可选）；
+- `callerNodeId`（触发本次调用的上游节点 ID，可选）；
 - 树内节点 `nodeId`；
 - 节点类型、名称、状态、事件发生时间；
 - Transaction 耗时；
@@ -93,10 +94,10 @@ instanceId 首次出现在服务下 → 创建实例
 ### 6.2 节点与跨服务关系
 
 - `nodeId` 只在本地树内定位节点；
-- `rootMessageId` 用于聚合同一 Trace；
-- `parentMessageId → messageId` 建立树级父子关系；
+- `traceId` 用于聚合同一 Trace；
+- `(parentMessageId, callerNodeId)` 建立跨服务树与上游调用节点的父子关系；
 - 同一 Trace 下允许多棵来自不同服务/实例的 MessageTree；
-- 不能仅以 `rootMessageId` 去重整条 Trace。
+- 不能仅以 `traceId` 去重整条 Trace。
 
 ## 7. 事件时间与迟到
 
@@ -156,8 +157,8 @@ instanceId 首次出现在服务下 → 创建实例
 
 ```text
 读取取样对应的本地 MessageTree
-→ 按 rootMessageId 找同一 Trace 的其他树
-→ 按 parentMessageId 连接 MessageTree
+→ 按 traceId 找同一 Trace 的其他树
+→ 按 (parentMessageId, callerNodeId) 连接 MessageTree
 → 展开各树内部节点
 → 输出跨服务调用树
 ```

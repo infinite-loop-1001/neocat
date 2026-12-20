@@ -173,7 +173,6 @@ test.describe("UI Smoke (Headless Chromium)", () => {
         instanceId: "up-ui-1",
         traceId,
         messageId: upMsgId,
-        rootMessageId: upMsgId,
         nodes: [
           txNode({ nodeId: upRootId, category: "URL", name: "/ui/entry", timestamp: ts, durationMs: 90 }),
           txNode({
@@ -192,7 +191,6 @@ test.describe("UI Smoke (Headless Chromium)", () => {
         instanceId: "down-ui-1",
         traceId,
         messageId: downMsgId,
-        rootMessageId: upMsgId,
         parentMessageId: upMsgId,
         callerNodeId: callNodeId,
         nodes: [

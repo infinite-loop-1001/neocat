@@ -57,17 +57,15 @@ public class IngestRequestMapper {
             nodes.add(toNode(node));
         }
         String messageId = blankToNull(tree.getMessageId());
-        String rootMessageId = blankToNull(tree.getRootMessageId());
         String traceId = blankToNull(tree.getTraceId());
         if (Objects.isNull(traceId)) {
-            traceId = Objects.nonNull(rootMessageId) ? rootMessageId : messageId;
+            traceId = messageId;
         }
         return new MessageTree(
                 blankToNull(tree.getServiceName()),
                 blankToNull(tree.getInstanceId()),
                 traceId,
                 messageId,
-                rootMessageId,
                 blankToNull(tree.getParentMessageId()),
                 blankToNull(tree.getCallerNodeId()),
                 tree.getTreeTimestamp(),

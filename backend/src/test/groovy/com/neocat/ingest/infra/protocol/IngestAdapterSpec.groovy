@@ -39,7 +39,6 @@ class IngestAdapterSpec extends Specification {
                 .setServiceName(service)
                 .setInstanceId(instance)
                 .setMessageId(messageId)
-                .setRootMessageId(messageId)
                 .setTreeTimestamp(timestamp)
                 .addAllNodes(nodes.toList())
                 .build()
@@ -102,9 +101,10 @@ class IngestAdapterSpec extends Specification {
         def proto = MessageTree.newBuilder()
                 .setServiceName("order")
                 .setInstanceId("10.0.0.8")
+                .setTraceId("4bf92f3577b34da6a3ce929d0e0e4736")
                 .setMessageId("m-1")
-                .setRootMessageId("root-1")
                 .setParentMessageId("parent-1")
+                .setCallerNodeId("00f067aa0ba902b7")
                 .setTreeTimestamp(1_790_000_000_000L)
                 .addNodes(protoNode())
                 .build()
@@ -115,9 +115,10 @@ class IngestAdapterSpec extends Specification {
         then:
         tree.getServiceName() == "order"
         tree.getInstanceId() == "10.0.0.8"
+        tree.getTraceId() == "4bf92f3577b34da6a3ce929d0e0e4736"
         tree.getMessageId() == "m-1"
-        tree.getRootMessageId() == "root-1"
         tree.getParentMessageId() == "parent-1"
+        tree.getCallerNodeId() == "00f067aa0ba902b7"
         tree.getTreeTimestamp() == 1_790_000_000_000L
         tree.hasParent()
     }
@@ -138,7 +139,7 @@ class IngestAdapterSpec extends Specification {
         tree.getServiceName() == null
     }
 
-    def "缺省 rootMessageId 时映射为 null 而非空串"() {
+    def "缺省 parentMessageId 与 callerNodeId 时映射为 null 而非空串"() {
         given:
         def proto = MessageTree.newBuilder()
                 .setServiceName("order")
@@ -151,7 +152,8 @@ class IngestAdapterSpec extends Specification {
         def tree = IngestRequestMapper.toTree(proto)
 
         then:
-        tree.getRootMessageId() == null
+        tree.getParentMessageId() == null
+        tree.getCallerNodeId() == null
         !tree.hasParent()
     }
 

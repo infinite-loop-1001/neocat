@@ -25,8 +25,6 @@ public class TraceRelation {
 
     private final String messageId;
 
-    private final String rootMessageId;
-
     private final String parentMessageId;
 
     private final String callerNodeId;
@@ -37,17 +35,10 @@ public class TraceRelation {
 
     private final long treeTimestamp;
 
-    public TraceRelation(String messageId, String rootMessageId, String parentMessageId,
-                         String serviceName, String instanceId, long treeTimestamp) {
-        this(Objects.nonNull(rootMessageId) && !rootMessageId.isBlank() ? rootMessageId : messageId,
-                messageId, rootMessageId, parentMessageId, "", serviceName, instanceId, treeTimestamp);
-    }
-
-    public TraceRelation(String traceId, String messageId, String rootMessageId, String parentMessageId,
+    public TraceRelation(String traceId, String messageId, String parentMessageId,
                          String callerNodeId, String serviceName, String instanceId, long treeTimestamp) {
         this.traceId = Objects.isNull(traceId) ? "" : traceId;
         this.messageId = messageId;
-        this.rootMessageId = Objects.isNull(rootMessageId) ? "" : rootMessageId;
         this.parentMessageId = Objects.isNull(parentMessageId) ? "" : parentMessageId;
         this.callerNodeId = Objects.isNull(callerNodeId) ? "" : callerNodeId;
         this.serviceName = serviceName;

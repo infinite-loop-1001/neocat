@@ -85,10 +85,12 @@ class NeoCatStaticLifecycleSpec extends Specification {
         trees.main.callerNodeId == mainCaller
         trees.worker.traceId == workerTrace
         trees.worker.callerNodeId == workerCaller
-        trees['main-clean'].rootMessageId == trees['main-clean'].messageId
+        trees['main-clean'].parentMessageId == ''
         trees['main-clean'].callerNodeId == ''
-        trees['worker-clean'].rootMessageId == trees['worker-clean'].messageId
+        trees['main-clean'].traceId != mainTrace
+        trees['worker-clean'].parentMessageId == ''
         trees['worker-clean'].callerNodeId == ''
+        trees['worker-clean'].traceId != workerTrace
 
         cleanup:
         release.countDown()

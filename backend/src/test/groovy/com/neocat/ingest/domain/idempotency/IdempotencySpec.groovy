@@ -135,7 +135,7 @@ class IdempotencySpec extends Specification {
         given: "base 为 POST /orders 耗时 12ms；changed 为 POST /orders 耗时 13ms"
         def base = IngestFixtures.simpleTree("m-1")
         def changedNode = IngestFixtures.treeWith(
-                "m-1", "order", "10.0.0.8", "m-1", null, 1790000000000L,
+                "m-1", "order", "10.0.0.8", null, 1790000000000L,
                 [IngestFixtures.node("n-1", "URL", "POST /orders", "0", 13L, 1790000000000L)])
 
         expect:
@@ -143,7 +143,7 @@ class IdempotencySpec extends Specification {
 
         and: "节点名称变化同样改变指纹"
         def renamed = IngestFixtures.treeWith(
-                "m-1", "order", "10.0.0.8", "m-1", null, 1790000000000L,
+                "m-1", "order", "10.0.0.8", null, 1790000000000L,
                 [IngestFixtures.node("n-1", "URL", "POST /pay", "0", 12L, 1790000000000L)])
         calculator.fingerprint(base) != calculator.fingerprint(renamed)
     }
@@ -161,8 +161,8 @@ class IdempotencySpec extends Specification {
         given:
         def n1 = IngestFixtures.node("n-1", "URL", "/a", "0", 1L, 1790000000000L)
         def n2 = IngestFixtures.node("n-2", "URL", "/b", "0", 1L, 1790000000000L)
-        def forward = IngestFixtures.treeWith("m-1", "order", "10.0.0.8", "m-1", null, 1790000000000L, [n1, n2])
-        def reversed = IngestFixtures.treeWith("m-1", "order", "10.0.0.8", "m-1", null, 1790000000000L, [n2, n1])
+        def forward = IngestFixtures.treeWith("m-1", "order", "10.0.0.8", null, 1790000000000L, [n1, n2])
+        def reversed = IngestFixtures.treeWith("m-1", "order", "10.0.0.8", null, 1790000000000L, [n2, n1])
 
         expect:
         calculator.fingerprint(forward) != calculator.fingerprint(reversed)

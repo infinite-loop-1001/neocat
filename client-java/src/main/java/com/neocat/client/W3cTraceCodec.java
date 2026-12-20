@@ -72,8 +72,8 @@ final class W3cTraceCodec {
         }
         Map<String, String> entries = parseTraceStateEntries(tracestate);
         String normalizedState = formatTraceStateEntries(entries);
-        String[] neoCatIds = extractNeoCatIds(entries.get(NEOCAT_VENDOR_KEY), traceId);
-        return new W3cTraceContext(traceId, callerNodeId, flags, normalizedState, neoCatIds[0], neoCatIds[1]);
+        String parentMessageId = extractNeoCatParentMessageId(entries.get(NEOCAT_VENDOR_KEY), traceId);
+        return new W3cTraceContext(traceId, callerNodeId, flags, normalizedState, parentMessageId);
     }
 
     static String formatTraceparent(String traceId, String nodeId, String traceFlags) {
@@ -92,9 +92,9 @@ final class W3cTraceCodec {
      * 按 W3C Trace Context Level 1 规范更新 {@code tracestate} 中的 {@code neocat} 厂商项：
      * 移除旧 {@code neocat} 条目后将最新条目置于最左侧，保留其他厂商原顺序并在 32 项 / 4096 字节上限时从右侧截断。
      */
-    static String formatTraceStateWithNeoCat(String existingTraceState, String messageId, String rootMessageId) {
+    static String formatTraceStateWithNeoCat(String existingTraceState, String messageId) {
         Map<String, String> existing = parseTraceStateEntries(existingTraceState);
-        String vendorValue = formatNeoCatVendorValue(messageId, rootMessageId);
+        String vendorValue = formatNeoCatVendorValue(messageId);
         if (vendorValue.isEmpty()) {
             return formatTraceStateEntries(existing);
         }
@@ -157,7 +157,7 @@ final class W3cTraceCodec {
         return String.join(",", formatted);
     }
 
-    private static String formatNeoCatVendorValue(String messageId, String rootMessageId) {
+    private static String formatNeoCatVendorValue(String messageId) {
         if (!isSafeMessageIdToken(messageId)) {
             return "";
         }
@@ -165,37 +165,24 @@ final class W3cTraceCodec {
         if (parentPart.length() > MAX_TRACESTATE_VALUE_LENGTH) {
             return "";
         }
-        if (isSafeMessageIdToken(rootMessageId)) {
-            String combined = parentPart + ";r:" + rootMessageId;
-            if (combined.length() <= MAX_TRACESTATE_VALUE_LENGTH) {
-                return combined;
-            }
-        }
         return parentPart;
     }
 
-    private static String[] extractNeoCatIds(String vendorValue, String traceId) {
-        String parentMessageId = "";
-        String rootMessageId = "";
+    private static String extractNeoCatParentMessageId(String vendorValue, String traceId) {
         if (Objects.isNull(vendorValue) || vendorValue.isBlank()) {
-            return new String[] { parentMessageId, rootMessageId };
+            return "";
         }
         String[] segments = vendorValue.split(";");
         for (String segment : segments) {
             String trimmed = segment.trim();
-            if (trimmed.startsWith("p:") && parentMessageId.isEmpty()) {
+            if (trimmed.startsWith("p:")) {
                 String candidate = trimmed.substring(2).trim();
                 if (isAcceptedInboundMessageId(candidate, traceId)) {
-                    parentMessageId = candidate;
-                }
-            } else if (trimmed.startsWith("r:") && rootMessageId.isEmpty()) {
-                String candidate = trimmed.substring(2).trim();
-                if (isAcceptedInboundMessageId(candidate, traceId)) {
-                    rootMessageId = candidate;
+                    return candidate;
                 }
             }
         }
-        return new String[] { parentMessageId, rootMessageId };
+        return "";
     }
 
     private static boolean isAcceptedInboundMessageId(String candidate, String traceId) {

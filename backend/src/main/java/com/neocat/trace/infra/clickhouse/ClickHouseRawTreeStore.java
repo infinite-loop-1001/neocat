@@ -30,7 +30,6 @@ public class ClickHouseRawTreeStore implements RawTreeStore {
     @Override
     public void save(TraceTree tree) {
         String effectiveTraceId = tree.effectiveTraceId();
-        String rootMessageId = Objects.isNull(tree.getRootMessageId()) ? "" : tree.getRootMessageId();
         String parentMessageId = Objects.isNull(tree.getParentMessageId()) ? "" : tree.getParentMessageId();
         String callerNodeId = Objects.isNull(tree.getCallerNodeId()) ? "" : tree.getCallerNodeId();
 
@@ -39,7 +38,6 @@ public class ClickHouseRawTreeStore implements RawTreeStore {
                 tree.getInstanceId(),
                 effectiveTraceId,
                 tree.getMessageId(),
-                rootMessageId,
                 parentMessageId,
                 callerNodeId,
                 Instant.ofEpochMilli(tree.getTreeTimestamp()),
@@ -49,7 +47,6 @@ public class ClickHouseRawTreeStore implements RawTreeStore {
         query.insertRelation(new TraceRelationRow(
                 effectiveTraceId,
                 tree.getMessageId(),
-                rootMessageId,
                 parentMessageId,
                 callerNodeId,
                 tree.getServiceName(),
@@ -114,7 +111,6 @@ public class ClickHouseRawTreeStore implements RawTreeStore {
         return new TraceTree(
                 row.getTraceId(),
                 row.getMessageId(),
-                row.getRootMessageId(),
                 row.getParentMessageId(),
                 row.getCallerNodeId(),
                 row.getService(),

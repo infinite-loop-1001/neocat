@@ -23,7 +23,7 @@ class LocalMessageTreeSpec extends Specification {
 
     def '树只持有根消息，投递时前序平铺普通消息并生成父引用'() {
         given:
-        def tree = new LocalMessageTree('service', 'instance', '4bf92f3577b34da6a3ce929d0e0e4736', 'message', 'message', '')
+        def tree = new LocalMessageTree('service', 'instance', '4bf92f3577b34da6a3ce929d0e0e4736', 'message', '')
         def root = new Transaction(null, 'URL', 'root')
         def child = new Transaction(null, 'SQL', 'child')
         def event = AtomicMessage.event('business', 'event', '0')
@@ -46,7 +46,7 @@ class LocalMessageTreeSpec extends Specification {
         snapshot.getNodes(1).parentNodeId == snapshot.getNodes(0).nodeId
         snapshot.getNodes(2).parentNodeId == snapshot.getNodes(1).nodeId
         snapshot.treeTimestamp == snapshot.nodesList*.timestamp.min()
-        snapshot.rootMessageId == 'message'
+        snapshot.messageId == 'message'
         tree.message == null
         root.children.empty
         child.children.empty
@@ -66,7 +66,7 @@ class LocalMessageTreeSpec extends Specification {
 
         then:
         snapshot.traceId == '4bf92f3577b34da6a3ce929d0e0e4736'
-        snapshot.rootMessageId == 'upstream'
+        snapshot.parentMessageId == 'upstream'
         snapshot.callerNodeId == '00f067aa0ba902b7'
         snapshot.nodesCount == 1
         snapshot.getNodes(0).parentNodeId == ''

@@ -238,7 +238,7 @@ class HttpDtoContractSpec extends Specification {
         def assembly = new AssemblyResult('4bf92f3577b34da6a3ce929d0e0e4736', null, [root], 0, 0, false, false, false)
         def single = new TraceTree('4bf92f3577b34da6a3ce929d0e0e4736',
                 '4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7',
-                '4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7', '', '',
+                '', '',
                 's', 'i', 123L, 'fp', [new TraceNode('00f067aa0ba902b7', 'TRANSACTION', 'URL', 'POST /a', '0', 123L, 45L, '', [:])])
         def convert = Mappers.getMapper(TraceConvert)
 
@@ -252,7 +252,7 @@ class HttpDtoContractSpec extends Specification {
                      "reason":null,"treeRoot":true,"children":[]}]}''')
         json.readTree(json.writeValueAsString(convert.messageTreeResponse(single))) ==
                 json.readTree('''{"messageId":"4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7",
-                    "traceId":"4bf92f3577b34da6a3ce929d0e0e4736","rootMessageId":"4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7",
+                    "traceId":"4bf92f3577b34da6a3ce929d0e0e4736",
                     "parentMessageId":"","callerNodeId":"","service":"s","instance":"i","treeTimestamp":123,"expired":false,
                     "nodes":[{"nodeId":"00f067aa0ba902b7","parentNodeId":null,"kind":"TRANSACTION","category":"URL",
                     "name":"POST /a","status":"0","durationMs":45,"detail":"","timestamp":123,"downstreamService":null}]}''')

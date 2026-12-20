@@ -54,7 +54,6 @@ class IngestControllerSpec extends Specification {
                         .setServiceName("order")
                         .setInstanceId("10.0.0.8")
                         .setMessageId("order-1")
-                        .setRootMessageId("order-1")
                         .setTreeTimestamp(1_700_000_000_000L)
                         .addNodes(Node.newBuilder()
                                 .setNodeId("n1")

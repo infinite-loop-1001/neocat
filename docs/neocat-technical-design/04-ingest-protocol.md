@@ -40,9 +40,9 @@
 
 ## 2. Protobuf Schema
 
-Heartbeat 2026-10-02 扩展保留原字段号 1–5 并增加 scalar presence，新增 6–20 分项；
-`presence_aware=true` 时所有字段仅按 presence 入桶，负数/未定义不上报。
-旧客户端没有标记时，原 5 项省略的 scalar 继续按旧默认零解释，新增分项依旧缺失。
+Heartbeat 覆盖 20 项 JVM 指标（字段 1–20 均带 scalar presence）：
+`presence_aware=true` 时所有字段仅按 presence 入桶，负数/未定义不上报；
+未标记 `presence_aware` 时，字段 1–5 省略的 scalar 按默认零解释，字段 6–20 保持缺失。
 同一毫秒冲突采样用较大值稳定打破平局，跨毫秒始终按事件时间选择最后值。
 
 ```proto
@@ -58,10 +58,12 @@ message IngestRequest {
 }
 
 message MessageTree {
+  reserved 4;
+  reserved "root_message_id";
+
   string service_name       = 1;      // 服务唯一标识；同名即同一服务
   string instance_id        = 2;      // 通常为 IP，不强制格式
   string message_id         = 3;      // 全局唯一；树级幂等键（SDK 默认 <trace_id>-<root_node_id>）
-  string root_message_id    = 4;      // 可选：NeoCat 入口树 message_id（入口树等于自身，跨服务透传；外部网关入口为空）
   string parent_message_id  = 5;      // 可选：跨服务调用时的直接来源（上游）MessageTree message_id（入口树或上游非 NeoCat 时为空）
   int64  tree_timestamp     = 6;      // 树内最早节点事件时间，epoch millis
   repeated Node nodes       = 7;
@@ -185,7 +187,6 @@ diff \
 | `instance_id` | 实例目录、机器维度 |
 | `trace_id` | W3C 32-hex 跨服务 Trace 聚合主键 |
 | `message_id` | 单棵树全局唯一标识、幂等键、抽检下钻定位 |
-| `root_message_id` | 可选：NeoCat 入口树 `message_id`（沿链路透传） |
 | `parent_message_id` | 可选：直接来源（上游）`MessageTree` ID（通过 W3C `tracestate` `neocat=p:...` 透传） |
 | `caller_node_id` | 触发本次调用的上游 `TRANSACTION` 节点 `node_id`（W3C `traceparent` 第 3 段） |
 | `tree_timestamp` | 迟到判定与 Trace 过期计算 |
@@ -198,7 +199,7 @@ diff \
 | `EVENT` | 自定义（如 `business`） | Event | **无耗时**，不产出分位 |
 | `HEARTBEAT` | `jvm` | Heartbeat | 按实例存，不合并 |
 | `METRIC` | 自定义 | Metric | 标签规范化后排名 |
-| `REMOTE_CALL` | RPC/HTTP/MQ… | Dependency、Trace | 无论下游是否上报都产生依赖边 |
+| `TRANSACTION`（带 `remote_call`） | `CALL`（RPC/HTTP/MQ…） | Transaction、Problem、Dependency、Trace | 无论下游是否上报都产生依赖边 |
 | 任意 kind 且 `status != "0"` | — | Problem | 派生 `EXCEPTION`，聚合键 = `exception_name` |
 
 **Problem 派生规则（链路 19）**
@@ -385,7 +386,7 @@ Event/Metric/Heartbeat 作为原子消息挂到栈顶；无事务时独立成树
 | 队列满 | 丢弃，`NeoCat.dropped()` / `NeoCat.stats()` 可观测 |
 | 刷新线程 | 单守护线程，队列达 `batchSize` 立即唤醒 + 定时兜底双触发；发送与停机均按树数（≤200）和字节数（≤`maxBatchBytes`）双维度切批 |
 | 幂等 | `message_id` 由 SDK 生成（默认 `<trace_id>-<root_node_id>`） |
-| Trace 关联 | 推荐通过 W3C `NeoCat.injectTrace` / `NeoCat.extractTrace` 自动透传 `traceparent` 与 `tracestate`（`neocat=p:<parentMessageId>[;r:<rootMessageId>]`）；手工关联可用 `NeoCat.attachTrace(traceId, callerNodeId[, parentMessageId[, rootMessageId]])` |
+| Trace 关联 | 推荐通过 W3C `NeoCat.injectTrace` / `NeoCat.extractTrace` 自动透传 `traceparent` 与 `tracestate`（`neocat=p:<parentMessageId>`）；手工关联可用 `NeoCat.attachTrace(traceId, callerNodeId[, parentMessageId])` |
 | 停机 | `shutdown(timeout)` 尽力发送，超时放弃；无参版本用 `sendTimeoutMillis` 作上限 |
 | 传输 | `HttpMessageSender`（JDK `HttpClient`）：`POST` + `application/x-protobuf`，超阈值自动 `Content-Encoding: gzip`，令牌走 `X-NC-Token`，解析 `IngestResponse` 回执；非 2xx / 网络失败抛异常由 SDK 吞掉并计数；**不重试** |
 
@@ -397,20 +398,20 @@ Event/Metric/Heartbeat 作为原子消息挂到栈顶；无事务时独立成树
 不能在完成时泄漏到新客户端。记录句柄上的 `setStatus()` / `complete()` 仍是实例方法，
 与 Cat 相同：静态的是 SDK 入口，不是每条记录自身的状态。
 
-Trace 通过线程局部变量保存，`NeoCat.attachTrace(root, parent)` 只影响当前线程；
+Trace 通过线程局部变量保存，`NeoCat.attachTrace(traceId, callerNodeId[, parentMessageId])` 只影响当前线程；
 在线程池中必须在 `finally` 调用 `NeoCat.clearTrace()`；它同时丢弃当前线程未完成的本地树并计数，避免污染后续请求。
 采用 CAT 风格的本地范围栈：顶层 Transaction 开始一棵树，子 Transaction/Event/RemoteCall/Metric/Heartbeat
 挂到当前范围，子事务结束不发送，顶层结束后整树入队。`nodes` 是全部层级的平铺列表，父子关系用已有
 `parent_node_id` 表示。没有活动事务时，Event 等仍独立成单节点树。创建时间为节点 timestamp，耗时用单调时间测量。
 
 父事务耗时包含子事务耗时，报表分别统计每个节点，不扣减或重复递归计数。父事务先结束时回退栈，未完成后代标记
-`INCOMPLETE`；迟到或重复 complete 不影响新树。Trace payload 与 HTTP span 的可空 `parentNodeId` 保留层级。
-旧的无父节点数据仍按平铺方式读取。根事务创建前调用 `attachTrace(root, parent)`，根创建后不会改写其上游关系。
+`INCOMPLETE`；迟到或重复 complete 不影响新树。Trace payload 与 HTTP 节点的可空 `parentNodeId` 保留层级。
+根事务创建前调用 `attachTrace(traceId, callerNodeId[, parentMessageId])`，根创建后不会改写其上游关系。
 
 不自动跨线程传播本地范围。Servlet 异步移交用 `NeoCat.detachTrace()` 解绑原线程但保留句柄所持有的树，
 后续完成回调可结束原树；任意异步业务线程打点不会隐式加入原树。节点数默认上限 2000，可用
 `neocat.max.nodes.per.tree` / `NEOCAT_MAX_NODES_PER_TREE` 或 Builder 的 `maxNodesPerTree()` 调整；
-超限整树丢弃计数，不借用 CAT 截断续树协议。
+超限整树丢弃计数。
 
 ### 8.3 client-java-spring（Spring 接入，可选）
 
@@ -433,7 +434,7 @@ neocat.web.exclude-patterns=/actuator/**,/error,/favicon.ico
 | `NeoCatSdkConfiguration` | Spring 应用启动 | 注册 JVM 关闭钩子，调用静态 `NeoCat.shutdown()` |
 | `NeoCatWebConfiguration` | Servlet Web 应用，`neocat.web.enabled=true`（默认） | 注册 `NeoCatWebInterceptor`（路由模板命名、入站 `extractTrace`、可选 SLF4J MDC `neocat.traceId` 与 `neocat.messageId`） |
 | `NeoCatHeartbeatConfiguration` | `neocat.heartbeat.enabled=true`（默认） | 后台守护线程定时触发 `NeoCat.logJvmHeartbeat()`（默认 60s） |
-| `NeoCatFeignConfiguration` | 类路径存在 `feign.Client` 且开启 | 代理 OpenFeign `Client`，生成 `REMOTE_CALL` 并 `injectTrace` |
+| `NeoCatFeignConfiguration` | 类路径存在 `feign.Client` 且开启 | 代理 OpenFeign `Client`，创建 `CALL` Transaction（附带 `remote_call`）并 `injectTrace` |
 | `NeoCatSqlConfiguration` | 类路径存在 `javax.sql.DataSource` 且开启 | CAT 风格 JDBC 代理 + SQL 归一化 + `SQL.Method` / `SQL.Database` 子事件 |
 | `NeoCatRedisConfiguration` | 类路径存在 `RedisConnectionFactory` 且开启 | 代理 Redis 连接，记录 `TRANSACTION("CACHE", "Redis.<CMD>")` |
 | `NeoCatKafkaConfiguration` | 类路径存在 `spring-kafka` 且开启 | 生产 `Kafka.Producer`（`<topic>`），消费 `Kafka.Consumer` / `Kafka.Latency`（`<topic>:<group>`） |

@@ -22,7 +22,6 @@ public interface TraceConvert {
         return new MessageTreeResponse(
                 tree.getMessageId(),
                 tree.effectiveTraceId(),
-                tree.getRootMessageId(),
                 tree.getParentMessageId(),
                 tree.getCallerNodeId(),
                 tree.getServiceName(),

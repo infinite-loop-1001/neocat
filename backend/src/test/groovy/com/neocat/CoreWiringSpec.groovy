@@ -82,7 +82,7 @@ class CoreWiringSpec extends Specification {
     def "扇出对无节点树不报错（单域异常被隔离）"() {
         given:
         def tree = new MessageTree(
-                "order", "10.0.0.8", "m-1", "m-1", null, 1_790_000_000_000L, List.of())
+                "order", "10.0.0.8", "m-1", "m-1", null, "", 1_790_000_000_000L, List.of())
 
         when:
         def result = realtimeConsumer.consume(tree)
@@ -98,7 +98,7 @@ class CoreWiringSpec extends Specification {
                 NodeKind.TRANSACTION, "URL", "POST /orders", "0",
                 1_790_000_000_000L, 12L, null, null, null, null, null, Map.of())
         def tree = new MessageTree(
-                "order", "10.0.0.8", "m-1", "m-1", null, 1_790_000_000_000L, List.of(node))
+                "order", "10.0.0.8", "m-1", "m-1", null, "", 1_790_000_000_000L, List.of(node))
 
         when:
         def result = realtimeConsumer.consume(tree)
@@ -134,7 +134,7 @@ class CoreWiringSpec extends Specification {
                 NodeKind.TRANSACTION, "URL", "/a", "0",
                 1_790_000_000_000L, 1L, null, null, null, null, null, Map.of())
         def tree = new MessageTree(
-                "order", "10.0.0.8", "m-wiring", "m-wiring", null, 1_790_000_000_000L, List.of(node))
+                "order", "10.0.0.8", "m-wiring", "m-wiring", null, "", 1_790_000_000_000L, List.of(node))
         def batch = new IngestBatch("1.0", List.of(tree))
 
         when:

@@ -46,7 +46,7 @@ class RealtimeConsumerLoopSpec extends Specification {
         def node = new RawNode("n-1",
                 NodeKind.TRANSACTION, "URL", "/a", "0", T, 1L,
                 null, null, null, null, null, Map.of())
-        return new MessageTree("order", "10.0.0.8", messageId, messageId, null, T, [node])
+        return new MessageTree("order", "10.0.0.8", messageId, messageId, null, "", T, [node])
     }
 
     /** 记录型分析器：可选在指定 messageId 上抛异常。 */

@@ -242,8 +242,7 @@ CREATE TABLE IF NOT EXISTS neocat.nc_raw_tree
     instance          LowCardinality(String),
     trace_id          String,               -- W3C 32 位小写 hex，跨服务 Trace 聚合主键
     message_id        String,               -- 全局唯一，树级幂等键（SDK 默认 <trace_id>-<root_node_id>）
-    root_message_id   String DEFAULT '',    -- 可选：NeoCat 入口树 message_id
-    parent_message_id String DEFAULT '',    -- 可选：兼容保留字段
+    parent_message_id String DEFAULT '',    -- 可选：跨服务调用时的直接来源（上游）MessageTree ID
     caller_node_id    String DEFAULT '',    -- 触发本次调用的上游 Transaction node_id（W3C 16 位小写 hex）
     tree_timestamp    DateTime64(3, 'UTC'), -- 用于迟到判定与 Trace 过期计算
     fingerprint       FixedString(64),      -- sha256(规范化树内容)，用于幂等冲突判定
@@ -264,7 +263,6 @@ CREATE TABLE IF NOT EXISTS neocat.nc_trace_relation
 (
     trace_id          String,
     message_id        String,
-    root_message_id   String DEFAULT '',
     parent_message_id String DEFAULT '',
     caller_node_id    String DEFAULT '',
     service           LowCardinality(String),

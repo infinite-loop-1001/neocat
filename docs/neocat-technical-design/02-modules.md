@@ -188,7 +188,7 @@ public interface CatalogApi {
 
 | 对象 | 字段 |
 |---|---|
-| `RawTree` | serviceName, instanceId, messageId, rootMessageId, parentMessageId, nodes[], treeTimestamp |
+| `RawTree` | serviceName, instanceId, traceId, messageId, parentMessageId, callerNodeId, nodes[], treeTimestamp |
 | `IngestResult` | status ∈ {ACCEPTED, DUPLICATE, DROPPED, REJECTED}, code, treeCount |
 | `QualityEvent` | type ∈ {EXPIRED, ID_CONFLICT, QUEUE_FULL, MALFORMED, DOMAIN_FAILURE}, messageId, at, detail |
 
@@ -257,7 +257,7 @@ public interface IngestApi {
 | `SeriesKey` | (service, kind, type, name, instance \| OTHER) |
 | `SeriesCatalog` | 服务 → kind → type → name → instances 的层级索引 |
 | `Analyzer` | 接口：`analyze(RawTree)`；7 个实现 |
-| `TraceRelation` | (messageId, parentMessageId, rootMessageId, serviceName, instanceId) |
+| `TraceRelation` | (traceId, messageId, parentMessageId, callerNodeId, serviceName, instanceId) |
 
 ### 6.2 RealtimeConsumer
 
@@ -356,26 +356,23 @@ public interface AnalysisApi {
 
 | 表 | 内容 |
 |---|---|
-| `nc_raw_tree` | 原始树（treeTimestamp, service, instance, messageId, rootMessageId, parentMessageId, payload, fingerprint） |
-| `nc_trace_relation` | (messageId, rootMessageId, parentMessageId, service, instance, treeTimestamp) |
+| `nc_raw_tree` | 原始树（treeTimestamp, service, instance, traceId, messageId, parentMessageId, callerNodeId, payload, fingerprint） |
+| `nc_trace_relation` | (traceId, messageId, parentMessageId, callerNodeId, service, instance, treeTimestamp) |
 
 ### 7.2 组装算法
 
 ```text
-assemble(messageId):
-  seed = findTree(messageId)
-  if seed == null: return MISSING
-  if age(seed.treeTimestamp) > retention(trace): return EXPIRED
-  root = seed.rootMessageId
-  trees = findTreesByRoot(root)                 // 7 天内
-  nodes = map by messageId
-  build tree:  parentMessageId → children
-  for t in trees:
-     if t.parentMessageId != null and t.parentMessageId not in nodes and
-        parentWasObserved(t): mark MISSING_NODE(t)
-     if t existed but aged out: mark EXPIRED_NODE(t)
-  expand each tree's internal nodes into spans
-  compute cross-service duration = child.rootSpan.start - parent.remoteCall.start
+assemble(id):
+  trees = findTreesByTraceId(id)
+  if trees.isEmpty():
+      seed = findTree(id)                       // 支持以单树 messageId 反查
+      if seed == null: return MISSING
+      if age(seed.treeTimestamp) > retention(trace): return EXPIRED
+      trees = findTreesByTraceId(seed.traceId)
+  build tree:  优先按 (parentMessageId, callerNodeId) 挂至上游调用节点，未命中时按 parentMessageId 回退
+  for callNode in remoteCalls:
+     if 下游未到达 and relation existed: mark EXPIRED_NODE
+     if 下游未到达 and relation missing: mark MISSING_NODE
   return assembled tree
 ```
 

@@ -19,14 +19,14 @@ class ClickHouseRawTreeStoreSpec extends Specification {
     ClickHouseRawTreeStore store = new ClickHouseRawTreeStore(query, codec)
 
     static TraceTree tree(String messageId, String traceId, String callerNodeId) {
-        new TraceTree(traceId, messageId, callerNodeId ? '' : messageId, '', callerNodeId,
+        new TraceTree(traceId, messageId, '', callerNodeId,
                 'order', 'order-ip', NOW.toEpochMilli(), 'fp-' + messageId,
                 [new TraceNode('00f067aa0ba902b7', 'TRANSACTION', 'URL', '/a', '0',
                         NOW.toEpochMilli(), 12L, null, [:])])
     }
 
     static TraceTreeRow row(String messageId, String traceId, String callerNodeId) {
-        new TraceTreeRow('order', 'order-ip', traceId, messageId, '', '', callerNodeId, NOW, 'fp-' + messageId, 'encoded')
+        new TraceTreeRow('order', 'order-ip', traceId, messageId, '', callerNodeId, NOW, 'fp-' + messageId, 'encoded')
     }
 
     def 'saving a tree writes traceId, callerNodeId, payload and relation'() {

@@ -625,7 +625,6 @@ const traceBaseMs = now - 30_000;
 export const orderMessageTree: MessageTreeModel = {
   messageId: ORDER_TREE_MESSAGE_ID,
   traceId: SAMPLE_TRACE_ID,
-  rootMessageId: ORDER_TREE_MESSAGE_ID,
   parentMessageId: "",
   callerNodeId: "",
   service: "order",
@@ -699,7 +698,6 @@ export const orderMessageTree: MessageTreeModel = {
 export const payMessageTree: MessageTreeModel = {
   messageId: PAY_TREE_MESSAGE_ID,
   traceId: SAMPLE_TRACE_ID,
-  rootMessageId: ORDER_TREE_MESSAGE_ID,
   parentMessageId: ORDER_TREE_MESSAGE_ID,
   callerNodeId: "b7ad6b7169203331",
   service: "pay",

@@ -20,20 +20,17 @@ final class W3cTraceContext {
 
     private final String parentMessageId;
 
-    private final String rootMessageId;
-
     W3cTraceContext(String traceId, String callerNodeId, String traceFlags, String traceState) {
-        this(traceId, callerNodeId, traceFlags, traceState, "", "");
+        this(traceId, callerNodeId, traceFlags, traceState, "");
     }
 
     W3cTraceContext(String traceId, String callerNodeId, String traceFlags, String traceState,
-                    String parentMessageId, String rootMessageId) {
+                    String parentMessageId) {
         this.traceId = Objects.requireNonNull(traceId);
         this.callerNodeId = Objects.requireNonNull(callerNodeId);
         this.traceFlags = Objects.isNull(traceFlags) || traceFlags.isBlank() ? DEFAULT_FLAGS : traceFlags;
         this.traceState = Objects.requireNonNullElse(traceState, "");
         this.parentMessageId = Objects.requireNonNullElse(parentMessageId, "");
-        this.rootMessageId = Objects.requireNonNullElse(rootMessageId, "");
     }
 
     String getTraceId() {
@@ -54,9 +51,5 @@ final class W3cTraceContext {
 
     String getParentMessageId() {
         return parentMessageId;
-    }
-
-    String getRootMessageId() {
-        return rootMessageId;
     }
 }

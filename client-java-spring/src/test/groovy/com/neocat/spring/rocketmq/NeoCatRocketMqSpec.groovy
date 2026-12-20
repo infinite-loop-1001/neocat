@@ -92,7 +92,7 @@ class NeoCatRocketMqSpec extends Specification {
         def consumerTree = list[1]
         consumerTree.traceId != producerTree.traceId
         consumerTree.callerNodeId == ""
-        consumerTree.rootMessageId == consumerTree.messageId
+        consumerTree.parentMessageId == ""
         consumerTree.nodesCount == 2
 
         def consumerNode = consumerTree.getNodes(0)

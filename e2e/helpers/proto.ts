@@ -85,7 +85,6 @@ export interface MessageTreeInput {
   serviceName: string;
   instanceId: string;
   messageId?: string;
-  rootMessageId?: string;
   parentMessageId?: string;
   treeTimestamp?: number;
   nodes: NodeInput[];
@@ -323,7 +322,6 @@ export function encodeIngestRequest(req: IngestRequestInput): Buffer {
         serviceName: tree.serviceName,
         instanceId: tree.instanceId,
         messageId: tree.messageId ?? "",
-        rootMessageId: tree.rootMessageId,
         parentMessageId: tree.parentMessageId,
         treeTimestamp: earliestTs,
         nodes: normalizedNodes,

@@ -333,14 +333,14 @@ sequenceDiagram
   participant T as trace
   participant CH as ClickHouse
 
-  F->>QY: GET /traces/{messageId}
-  QY->>T: assemble(messageId)
-  T->>CH: 读该树（含 rootMessageId）
+  F->>QY: GET /traces/{id}
+  QY->>T: assemble(id)
+  T->>CH: 按 traceId / messageId 读树
   alt 树事件时间 > 7 天
     T-->>F: 410 TRACE_EXPIRED（前端禁用下钻）
   else 树可用
-    T->>CH: 按 rootMessageId 取同 Trace 全部树
-    T->>T: 依 parentMessageId 建树；已知父但子树缺失 → 缺失节点
+    T->>CH: 按 traceId 取同 Trace 全部树
+    T->>T: 优先按 (parentMessageId, callerNodeId) 建树；缺失下游 → 缺失节点
     T->>T: 展开树内节点，计算跨服务耗时
     T-->>F: 调用树（缺失/过期节点显式标注）
   end

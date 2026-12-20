@@ -167,32 +167,24 @@ public final class NeoCat {
      * 为当前线程的后续记录设置 W3C Trace 关联（32 位小写 hex {@code traceId} 与 16 位小写 hex {@code callerNodeId}）。
      */
     public static void attachTrace(String traceId, String callerNodeId) {
-        attachTrace(traceId, callerNodeId, "", "");
+        attachTrace(traceId, callerNodeId, "");
     }
 
     /**
      * 为当前线程的后续记录设置跨服务 Trace 关联，并记录直接来源的 {@code parentMessageId}。
      */
     public static void attachTrace(String traceId, String callerNodeId, String parentMessageId) {
-        attachTrace(traceId, callerNodeId, parentMessageId, "");
-    }
-
-    /**
-     * 为当前线程的后续记录设置跨服务 Trace 关联，同时记录直接来源 {@code parentMessageId} 与入口 {@code rootMessageId}。
-     */
-    public static void attachTrace(String traceId, String callerNodeId,
-                                   String parentMessageId, String rootMessageId) {
         TraceContext value = currentContext();
         if (Objects.nonNull(value)) {
-            value.attachTrace(traceId, callerNodeId, parentMessageId, rootMessageId);
+            value.attachTrace(traceId, callerNodeId, parentMessageId);
         }
     }
 
     /**
      * 将当前活动事务节点与当前 {@code MessageTree} 标识以 W3C Trace Context（{@code traceparent} + {@code tracestate}）写入出站载体。
      *
-     * <p>{@code tracestate} 头部写入 {@code neocat=p:<messageId>[;r:<rootMessageId>]}，供下游记录直接来源 {@code parentMessageId}
-     * 与入口 {@code rootMessageId}，同时保序透传其他厂商条目。
+     * <p>{@code tracestate} 头部写入 {@code neocat=p:<messageId>}，供下游记录直接来源 {@code parentMessageId}，
+     * 同时保序透传其他厂商条目。
      * 时序约束：出站调用前须先创建当前调用对应的 {@link Transaction}（或 {@link RemoteCallHandle}），
      * 再调用本方法注入，使下游的 {@code callerNodeId} 精准指向本次出站调用节点。
      * 当前线程无活动树或 {@code setter} 为空时安全忽略。
@@ -227,8 +219,8 @@ public final class NeoCat {
     /**
      * 从入站载体提取 W3C Trace Context（{@code traceparent} 与可选 {@code tracestate}）并绑定到当前线程。
      *
-     * <p>若 {@code tracestate} 含 NeoCat 厂商项（{@code neocat=p:<parentMessageId>[;r:<rootMessageId>]}），
-     * 一并提取绑定为当前树的来源 {@code parentMessageId} 与入口 {@code rootMessageId}。
+     * <p>若 {@code tracestate} 含 NeoCat 厂商项（{@code neocat=p:<parentMessageId>}），
+     * 一并提取绑定为当前树的来源 {@code parentMessageId}。
      * 时序约束：须在创建根 {@link Transaction} 之前调用。
      * {@code traceparent} 缺失或非法时整体忽略（同时不保留旧的 {@code tracestate}），开启全新链路。
      */

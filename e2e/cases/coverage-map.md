@@ -4,6 +4,13 @@
 >
 > **状态诚实声明**：本表仅标明各用例归属的测试分层与规划位置，**所有真机中间件 E2E 用例在本地尚未实跑前均为 `NOT_RUN`**。
 
+## 运行环境与沙箱（sbx）隔离
+
+- 套件支持在 `sbx` 沙箱内直接执行自动化测试（无头 Chromium + Playwright），避免测试依赖与浏览器产物污染宿主机环境。
+- 业务后端与前端服务运行在宿主机（后端通过 IDEA MCP 启动/重启）；沙箱内禁止直接执行 `java`、`mvn` 或在 `front/` 主目录执行 `npm install`。
+- 沙箱内执行时，将 `NEOCAT_API_BASE_URL` 与 `NEOCAT_UI_BASE_URL` 统一指向 `http://host.docker.internal:<宿主机端口>`（宿主机直跑时沿用 `http://127.0.0.1:<端口>`）。
+- 如需安装测试脚本依赖或浏览器二进制，仅允许在独立的 `e2e/` 目录中操作。
+
 ## 覆盖分层说明
 
 | 分层标签 | 含义 |
@@ -85,7 +92,7 @@
 | G07 | 当前小时、上一小时与更早迟到 | `Phase 1 · API`（过期 422）+ `Manual-Isolated` | `01-ingest-protocol.api.spec.ts` 覆盖 3 小时前 `422 / 60005`；上一小时回写归跨小时专项 |
 | G08 | 节点事件时间与跨桶归属 | `Phase 1 · API` | `02-transaction-stats.api.spec.ts`（按节点事件时间落桶） |
 | G09 | 迟到只改报表、不补发历史告警 | `Offline Unit` + `Manual-Isolated` | 需历史分钟点与告警调度窗口配合 |
-| G10 | 同 Trace 多棵本地树独立统计 | `Phase 1 · API` + `Phase 1 · UI` | `05-trace-and-dependency.api.spec.ts`（含 `parentMessageId` 隔离、同 `callerNodeId` 冲突与旧数据兜底） |
+| G10 | 同 Trace 多棵本地树独立统计 | `Phase 1 · API` + `Phase 1 · UI` | `05-trace-and-dependency.api.spec.ts`（含 `parentMessageId` 隔离、同 `callerNodeId` 冲突与无 `parentMessageId` 兼容兜底） |
 | G11 | 下游缺失与部分 Trace 展示 | `Phase 1 · API` | `05-trace-and-dependency.api.spec.ts`（`MISSING` 占位与 `missingTrees`） |
 | G12 | Trace 过期但汇总保留 | `Manual-Isolated` | 涉及 7 天留存窗口，需受控时间或历史数据 |
 | G13 | 队列满时业务继续且不补算 | `Offline Unit` + `Manual-Isolated` | 需压满上报队列，隔离压测环境执行 |

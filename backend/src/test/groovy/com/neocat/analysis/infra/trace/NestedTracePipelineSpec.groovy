@@ -46,7 +46,7 @@ class NestedTracePipelineSpec extends Specification {
     def '多层事务 Event 独立计数一次，父耗时不扣子耗时，原始归档完整保留本地关系'() {
         given:
         def tree = new MessageTree('s', 'i', TRACE_ID, "${TRACE_ID}-0000000000000001",
-                "${TRACE_ID}-0000000000000001", '', '', T, [
+                '', '', T, [
                 node('0000000000000001', NodeKind.TRANSACTION, 'URL', null, 100),
                 node('0000000000000002', NodeKind.TRANSACTION, 'SQL', '0000000000000001', 30, 'ERROR'),
                 node('0000000000000003', NodeKind.TRANSACTION, 'SQL', '0000000000000002', 10),
@@ -90,7 +90,7 @@ class NestedTracePipelineSpec extends Specification {
         def rawStore = Stub(RawTreeStore) { save(_) >> { throw new IllegalStateException('offline') } }
         def archive = new TraceArchiveAnalyzer(rawStore, Mappers.getMapper(TraceArchiveMapper), new FingerprintCalculator())
         def consumer = new RealtimeConsumer([archive, new TransactionAnalyzer(reports)])
-        def tree = new MessageTree('s', 'i', 'm', 'm', null, T, [node('root', NodeKind.TRANSACTION, 'URL', null, 100)])
+        def tree = new MessageTree('s', 'i', 'm', 'm', null, '', T, [node('root', NodeKind.TRANSACTION, 'URL', null, 100)])
 
         when:
         def result = consumer.consume(tree)
@@ -105,10 +105,10 @@ class NestedTracePipelineSpec extends Specification {
         new JsonTreePayloadCodec().decode('[{"nodeId":"old","kind":"TRANSACTION"}]')[0].parentNodeId == null
     }
 
-    def '外部网关入口无 rootMessageId 时，归档保留独立 traceId 且内容指纹不改写'() {
+    def '外部网关入口无 parentMessageId 时，归档保留独立 traceId 且内容指纹不改写'() {
         given:
         def tree = new MessageTree('s', 'i', TRACE_ID, "${TRACE_ID}-0000000000000001",
-                '', '', 'ffffffff00000001', T, [node('0000000000000001', NodeKind.TRANSACTION, 'URL', null, 1)])
+                '', 'ffffffff00000001', T, [node('0000000000000001', NodeKind.TRANSACTION, 'URL', null, 1)])
         def fingerprints = new FingerprintCalculator()
 
         when:
@@ -116,7 +116,7 @@ class NestedTracePipelineSpec extends Specification {
 
         then:
         saved.traceId == TRACE_ID
-        saved.rootMessageId == ''
+        saved.parentMessageId == ''
         saved.callerNodeId == 'ffffffff00000001'
         saved.fingerprint == fingerprints.fingerprint(tree)
     }
@@ -128,7 +128,6 @@ class NestedTracePipelineSpec extends Specification {
         def wireTree = com.neocat.protocol.ingest.v1.MessageTree.newBuilder()
                 .setTraceId(TRACE_ID)
                 .setMessageId(orderMsgId)
-                .setRootMessageId(orderMsgId)
                 .setServiceName('order')
                 .setInstanceId('i')
                 .setTreeTimestamp(T)
@@ -142,7 +141,6 @@ class NestedTracePipelineSpec extends Specification {
         def payWireTree = com.neocat.protocol.ingest.v1.MessageTree.newBuilder()
                 .setTraceId(TRACE_ID)
                 .setMessageId(payMsgId)
-                .setRootMessageId(orderMsgId)
                 .setParentMessageId(orderMsgId)
                 .setCallerNodeId('0000000000000005')
                 .setServiceName('pay')
@@ -192,9 +190,8 @@ class NestedTracePipelineSpec extends Specification {
         singleJson.parentMessageId.asText() == ''
         singleJson.nodes*.get('parentNodeId')*.asText() == ['null', '0000000000000001', '0000000000000002', '0000000000000001', '0000000000000001']
 
-        and: '下游单服务 MessageTree DTO 无损返回来源 parentMessageId 与入口 rootMessageId'
+        and: '下游单服务 MessageTree DTO 无损返回来源 parentMessageId 与 callerNodeId'
         paySingleJson.parentMessageId.asText() == orderMsgId
-        paySingleJson.rootMessageId.asText() == orderMsgId
         paySingleJson.callerNodeId.asText() == '0000000000000005'
 
         and: '缺失的下游 payment 直接挂接在 CALL 事务节点 0000000000000004 下方，已到达的 pay 挂接在 0000000000000005 下方'

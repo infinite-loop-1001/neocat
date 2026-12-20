@@ -72,7 +72,7 @@ class IngestOverloadSpec extends Specification {
     }
 
     static MessageTree tree(String messageId = "m-1", long treeTimestamp = NOW_MS) {
-        IngestFixtures.treeWith(messageId, "order", "10.0.0.8", messageId, null, treeTimestamp,
+        IngestFixtures.treeWith(messageId, "order", "10.0.0.8", null, treeTimestamp,
                 [IngestFixtures.node("n-1", "URL", "POST /orders", "0", 12L, treeTimestamp)])
     }
 
@@ -120,7 +120,7 @@ class IngestOverloadSpec extends Specification {
 
     def "非法树被拒绝且不入队"() {
         given:
-        def broken = IngestFixtures.treeWith(null, "order", "10.0.0.8", "m-1", null, NOW_MS,
+        def broken = IngestFixtures.treeWith(null, "order", "10.0.0.8", null, NOW_MS,
                 [IngestFixtures.node("n-1", "URL", "/a", "0", 1L, NOW_MS)])
 
         when:
@@ -190,7 +190,7 @@ class IngestOverloadSpec extends Specification {
     def "相同 ID 不同内容被拒绝并记录 ID 冲突"() {
         given:
         service.accept(batch(tree()), 100)
-        def conflicting = IngestFixtures.treeWith("m-1", "order", "10.0.0.8", "m-1", null, NOW_MS,
+        def conflicting = IngestFixtures.treeWith("m-1", "order", "10.0.0.8", null, NOW_MS,
                 [IngestFixtures.node("n-1", "URL", "POST /orders", "0", 999L, NOW_MS)])
 
         when:

@@ -280,21 +280,18 @@ class NeoCatExpressivenessSpec extends Specification {
         treeA.traceId == "4bf92f3577b34da6a3ce929d0e0e4736"
         treeA.callerNodeId == "00f067aa0ba902b7"
         treeA.parentMessageId == ""
-        treeA.rootMessageId == ""
 
         treeB.traceId == "4bf92f3577b34da6a3ce929d0e0e4736"
         treeB.callerNodeId == callNodeAB.nodeId
         treeB.parentMessageId == treeA.messageId
-        treeB.rootMessageId == ""
 
         treeC.traceId == "4bf92f3577b34da6a3ce929d0e0e4736"
         treeC.callerNodeId == callNodeBC.nodeId
         treeC.parentMessageId == treeB.messageId
-        treeC.rootMessageId == ""
         wireBC[TraceHeaders.TRACESTATE] == "neocat=p:${treeB.messageId},${upstreamTraceState}"
     }
 
-    def "NeoCat 入口服务发起多跳调用时，全链路透传入口 rootMessageId 且每一跳记录直接来源 parentMessageId"() {
+    def "NeoCat 入口服务发起多跳调用时，每一跳通过 tracestate 记录直接来源 parentMessageId"() {
         given:
         Map<String, String> wireAB = [:]
         Map<String, String> wireBC = [:]
@@ -329,15 +326,12 @@ class NeoCatExpressivenessSpec extends Specification {
         def treeC = sender.trees()[2]
 
         treeA.parentMessageId == ""
-        treeA.rootMessageId == treeA.messageId
-        wireAB[TraceHeaders.TRACESTATE] == "neocat=p:${treeA.messageId};r:${treeA.messageId}"
+        wireAB[TraceHeaders.TRACESTATE] == "neocat=p:${treeA.messageId}"
 
         treeB.parentMessageId == treeA.messageId
-        treeB.rootMessageId == treeA.messageId
-        wireBC[TraceHeaders.TRACESTATE] == "neocat=p:${treeB.messageId};r:${treeA.messageId}"
+        wireBC[TraceHeaders.TRACESTATE] == "neocat=p:${treeB.messageId}"
 
         treeC.parentMessageId == treeB.messageId
-        treeC.rootMessageId == treeA.messageId
     }
 
     def "extractTrace 拒绝非法 traceparent 且丢弃旧 tracestate，异常回调均被安全吞掉"() {
@@ -372,11 +366,9 @@ class NeoCatExpressivenessSpec extends Specification {
         sender.trees().size() == 3
         sender.trees()[0].callerNodeId == ""
         sender.trees()[0].parentMessageId == ""
-        sender.trees()[0].rootMessageId == sender.trees()[0].messageId
-        outHeaders[TraceHeaders.TRACESTATE] == "neocat=p:${sender.trees()[0].messageId};r:${sender.trees()[0].messageId}"
+        outHeaders[TraceHeaders.TRACESTATE] == "neocat=p:${sender.trees()[0].messageId}"
         !outHeaders[TraceHeaders.TRACESTATE].contains("envoy=stale")
         sender.trees()[1].callerNodeId == ""
         sender.trees()[1].parentMessageId == ""
-        sender.trees()[1].rootMessageId == sender.trees()[1].messageId
     }
 }

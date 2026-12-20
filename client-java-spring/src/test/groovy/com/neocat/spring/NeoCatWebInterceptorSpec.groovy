@@ -274,7 +274,7 @@ class NeoCatWebInterceptorSpec extends Specification {
         svcTree.traceId == reqTrace
         svcTree.callerNodeId == reqCaller
         trees.findAll { it.getNodes(0).name.startsWith('after-') }.every {
-            it.callerNodeId == '' && it.rootMessageId == it.messageId
+            it.callerNodeId == '' && it.parentMessageId == ''
         }
     }
 
@@ -340,13 +340,12 @@ class NeoCatWebInterceptorSpec extends Specification {
         def traceId = '4bf92f3577b34da6a3ce929d0e0e4736'
         def callerNodeId = '00f067aa0ba902b7'
         def upstreamMsgId = "${traceId}-1111111111111111"
-        def rootMsgId = "${traceId}-2222222222222222"
         MDC.put(NeoCatWebInterceptor.DEFAULT_MDC_TRACE_ID_KEY, 'pre-existing-mdc')
         MDC.put(NeoCatWebInterceptor.DEFAULT_MDC_MESSAGE_ID_KEY, 'pre-existing-msg-id')
         def request = new MockHttpServletRequest('GET', '/orders/42')
         request.setAttribute(HandlerMapping.BEST_MATCHING_PATTERN_ATTRIBUTE, '/orders/{id}')
         request.addHeader(TraceHeaders.TRACEPARENT, "00-${traceId}-${callerNodeId}-01")
-        request.addHeader(TraceHeaders.TRACESTATE, "neocat=p:${upstreamMsgId};r:${rootMsgId},envoy=abc")
+        request.addHeader(TraceHeaders.TRACESTATE, "neocat=p:${upstreamMsgId},envoy=abc")
         request.addHeader(TraceHeaders.TRACESTATE, 'congo=xyz')
         def response = new MockHttpServletResponse()
         def outbound = [:]
@@ -367,11 +366,10 @@ class NeoCatWebInterceptorSpec extends Specification {
         def trees = treesAfterFlush()
         trees.size() == 1
         mdcMessageIdDuringRequest == trees[0].messageId
-        outbound[TraceHeaders.TRACESTATE] == "neocat=p:${trees[0].messageId};r:${rootMsgId},envoy=abc,congo=xyz"
+        outbound[TraceHeaders.TRACESTATE] == "neocat=p:${trees[0].messageId},envoy=abc,congo=xyz"
         trees[0].traceId == traceId
         trees[0].callerNodeId == callerNodeId
         trees[0].parentMessageId == upstreamMsgId
-        trees[0].rootMessageId == rootMsgId
         trees[0].getNodes(0).name == 'GET /orders/{id}'
 
         cleanup:

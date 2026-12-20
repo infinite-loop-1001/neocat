@@ -63,9 +63,10 @@ Trace        = 多个跨服务 MessageTree 组合出的完整调用链
 
 | ID | 语义 |
 |---|---|
+| `traceId` | 跨服务 Trace 的全链路聚合主键（W3C 32-hex） |
 | `messageId` | MessageTree 全局唯一 ID，也是树级幂等键 |
-| `rootMessageId` | 跨服务 Trace 的根 MessageTree ID |
 | `parentMessageId` | 当前 MessageTree 的上游 MessageTree ID |
+| `callerNodeId` | 触发本次调用的上游 Transaction `nodeId`（W3C 16-hex） |
 | `nodeId` | MessageTree 内 Transaction/Event/Heartbeat/Metric 节点的唯一 ID |
 
 Trace 组装只负责建立跨服务调用关系；一棵本地树仍独立参与本服务的统计。

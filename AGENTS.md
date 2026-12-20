@@ -85,6 +85,11 @@ node scripts/check-protocol-drift.mjs       # 需先打包两端
 `check-protocol-drift.mjs` 读取生成源码，所以要先跑上面两条 `package`。
 Protobuf 字段号不一致**不会报错**，而是静默解析错位导致数据错乱 —— 这就是该检查存在的理由。
 
+## Testing Rules
+- 业务服务运行在宿主机（通过 IDEA MCP 启动/重启），沙箱内禁止直接执行 `java`、`mvn` 或在前端主目录执行 `npm install`。
+- 自动化浏览器测试在当前沙箱内使用无头 Chromium（Playwright）执行，目标地址统一使用 `http://host.docker.internal:<宿主机端口>`。
+- 如需安装测试脚本依赖，仅允许在独立的 `e2e/` 目录中操作。
+
 ## 测试硬约束（见 `07-config-and-testing.md` §2）
 
 - 测试必须在**无中间件、无网络**下全绿：禁止连接 MySQL、ClickHouse、Apollo、Redis、SMTP、钉钉、飞书、Telegram。

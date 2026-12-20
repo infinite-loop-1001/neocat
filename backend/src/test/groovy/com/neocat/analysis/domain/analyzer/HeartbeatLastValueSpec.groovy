@@ -25,7 +25,7 @@ class HeartbeatLastValueSpec extends Specification {
         def payload = new HeartbeatValue(['young-used': 0L, 'metaspace-max': -1L, 'full-gc-count': 2L])
         def replacement = new RawNode(node.getNodeId(),node.getKind(),node.getCategory(),node.getName(),node.getStatus(),node.getTimestamp(),node.getDurationMs(),node.getParentNodeId(),node.getMetric(),payload,node.getRemoteCall(),node.getException(),node.getTags())
         when:
-        analyzer.analyze(new MessageTree(original.getServiceName(),original.getInstanceId(),original.getMessageId(),original.getRootMessageId(),original.getParentMessageId(),original.getTreeTimestamp(),[replacement]))
+        analyzer.analyze(new MessageTree(original.getServiceName(),original.getInstanceId(),original.getTraceId(),original.getMessageId(),original.getParentMessageId(),original.getCallerNodeId(),original.getTreeTimestamp(),[replacement]))
         then:
         store.seriesKeys().size() == 2
         store.seriesKeys().every { it.getInstance() == 'one' }

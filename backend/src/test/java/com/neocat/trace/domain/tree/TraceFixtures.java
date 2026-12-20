@@ -32,14 +32,14 @@ public final class TraceFixtures {
 
     public static TraceTree tree(String traceId, String messageId, String callerNodeId,
                                  String serviceName, String instanceId, String rootNodeId, Instant at) {
-        return new TraceTree(traceId, messageId, callerNodeId.isEmpty() ? messageId : "", "",
+        return new TraceTree(traceId, messageId, "",
                 callerNodeId, serviceName, instanceId, at.toEpochMilli(), "fp-" + messageId,
                 List.of(tx(rootNodeId, "URL", "/api", "0", 10L, at.toEpochMilli())));
     }
 
     public static TraceTree treeWithNodes(String traceId, String messageId, String callerNodeId,
                                           String serviceName, Instant at, List<TraceNode> nodes) {
-        return new TraceTree(traceId, messageId, callerNodeId.isEmpty() ? messageId : "", "",
+        return new TraceTree(traceId, messageId, "",
                 callerNodeId, serviceName, serviceName + "-ip", at.toEpochMilli(), "fp-" + messageId, nodes);
     }
 

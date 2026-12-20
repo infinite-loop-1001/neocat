@@ -92,11 +92,11 @@ curl -fsS -b "$COOKIE_JAR" "$BASE/api/orgs/mine" | jq .
 | T14 / 14 幂等 | 相同 `message_id`/相同内容重复报，再用相同 ID 改耗时发送；查 ClickHouse `nc_quality_event` 与聚合。 | 同内容 `DUPLICATE`，数量不增加；异内容 409 `REJECTED`/ID_CONFLICT 并有质量事件。重启后幂等窗口语义另行核验，不能声称永久去重。 |
 | T15 / 15 过载 | 在专用实例将 Apollo `neocat.ingest.queue.capacity` 调小（记录发布版本），并发突发上传；查 `/api/v1/ingest/stats`、目录和质量表；还原配置。 | 若实际触发队列满：202 `DROPPED`、丢弃计数增、仍发现服务；未触发则记 BLOCKED/重试并记载压力参数，绝不臆测。 |
 | T16 / 16 实时分析 | 用含 Transaction、Event、Heartbeat、Metric、RemoteCall、错误及慢节点的树，核对当前小时与落库后多域行、`nc_quality_event`。 | 七域扇出产物与事件时间一致；隔离实例模拟某分析器故障时其他域不被静默抹掉，失败有质量事件。无安全故障注入入口时标 BLOCKED。 |
-| T17 / 17 Transaction | UI 服务→Type→Name→趋势→样本→Trace；API `/api/reports/transaction/types`、`/names`、`/api/reports/series?kind=TRANSACTION...`、`/samples`、`/api/traces/{messageId}`。 | 类型/名称/实例筛选、Hits/失败/QPS/分位与 ClickHouse 行一致；默认趋势 `stat=HITS`；样本倒序且默认最多 30；Trace 树根和缺失分支正确。 |
+| T17 / 17 Transaction | UI 服务→Type→Name→趋势→样本→Trace；API `/api/reports/transaction/types`、`/names`、`/api/reports/series?kind=TRANSACTION...`、`/samples`、`/api/message-trees/{messageId}`、`/api/traces/{id}`。 | 类型/名称/实例筛选、Hits/失败/QPS/分位与 ClickHouse 行一致；默认趋势 `stat=HITS`；样本倒序且默认最多 30；Trace 树根和缺失分支正确。 |
 | T18 / 18 Event | 上报成功/失败事件，查 `/api/reports/event/types`、`/names`、`/series?kind=EVENT` 与 UI。 | 分类、次数与失败统计正确；Event 不显示耗时分位；SQL 与前端一致。 |
 | T19 / 19 Problem | 发异常 URL、超过各阈值的 URL/SQL/CALL/CACHE，查 `/api/reports/problem/categories`、`/names`。 | 五类可重叠；异常无分位、慢类有；调整 `/api/platform/slow-thresholds` 只影响后续上报，不回改旧行。 |
-| T20 / 20 Heartbeat | 发送两个 JVM 实例、20 项完整与部分缺失的 presence-aware Heartbeat；查 `/api/reports/heartbeat/metrics`、`/instances`、`/series` 和 UI。同桶乱序/重复采样、跨整点重启、累计 GC 计数分别复测。 | 固定 20 项编目；每实例独立曲线、按事件时间最后采样、无环比、不跨 JVM 求和、不累加累计 GC；未上报/未知池/缺失字段和旧 sum 历史显示 null，不补零。`logJvmHeartbeat()` 无内置定时器，标准 sampler 不猜测 Full GC，可靠外部来源才提供 fullGcCount/Time；编目完整不代表每个 JVM 能采齐。 |
-| T21 / 21 Metric | 发送同名不同标签 Metric，查 `/api/reports/metric/metrics`、`/labels`、`/count`；测试全量、同键多值、异键组合、标签分隔符、专用低 Top N 实例、跨小时/日与旧数据窗口。 | count 是观测次数而非 value sum，一条线；全量含 other 一次，同键 OR、异键 AND；无法恢复返回 null/MERGED_OTHER，无采集 NO_DATA、未来 NOT_OCCURRED；缺失不补零，不显示可见子集伪装完整；`nc_metric_hour_rank`、`nc_metric_label_metadata` 与五级桶交叉核对，重复快照不得重复累计。旧 `/metric/list` 非本次前端 count 的验收出口。 |
+| T20 / 20 Heartbeat | 发送两个 JVM 实例、20 项完整与部分缺失的 presence-aware Heartbeat；查 `/api/reports/heartbeat/metrics`、`/instances`、`/series` 和 UI。同桶乱序/重复采样、跨整点重启、累计 GC 计数分别复测。 | 固定 20 项编目；每实例独立曲线、按事件时间最后采样、无环比、不跨 JVM 求和、不累加累计 GC；未上报/未知池/缺失字段显示 null，不补零。`logJvmHeartbeat()` 无内置定时器，标准 sampler 不猜测 Full GC，可靠外部来源才提供 fullGcCount/Time；编目完整不代表每个 JVM 能采齐。 |
+| T21 / 21 Metric | 发送同名不同标签 Metric，查 `/api/reports/metric/metrics`、`/labels`、`/count`；测试全量、同键多值、异键组合、标签分隔符、专用低 Top N 实例、跨小时/日窗口。 | count 是观测次数而非 value sum，一条线；全量含 other 一次，同键 OR、异键 AND；无法恢复返回 null/MERGED_OTHER，无采集 NO_DATA、未来 NOT_OCCURRED；缺失不补零，不显示可见子集伪装完整；`nc_metric_hour_rank`、`nc_metric_label_metadata` 与五级桶交叉核对，重复快照不得重复累计。 |
 | T22 / 22 依赖 | 发带 `remote_call.downstream_service` 的上游树，再分别有/无下游树；查 `/api/reports/dependency/downstream` 与 `/upstream`、Trace。 | 边统计不依赖下游树是否存在；缺失在 Trace 显示，两个方向及耗时/失败与事实表一致。 |
 | T23 / 23 时间留存 | `/api/reports/series` 比较 RECENT_1H、TODAY、THIS_WEEK、HOUR/DAY/WEEK/MONTH、`bucket`、`mom` 与实例集合；跨整点重启。 | `bucketStart/end` 左闭右开、partial/coveredSeconds、`quality=NO_DATA` 时 value=null，QPS 当前小时用已覆盖秒数；分位先合并分布；小时、日周月滚动及 TTL 在实际时间/受控时钟下验证；不能通过直接删历史代替 TTL 验证。 |
 | T24 / 24 创建大盘 | 成员 POST `/api/dashboards` `{"orgId":<leafId>,"name":"it-board"}`；列表/改名；非叶、非成员、管理员无成员各试。 | 201，MySQL `nc_dashboard` 和 `nc_org_resource` 同步；拒绝分支不留下投影，查询权限准确。 |
@@ -115,13 +115,13 @@ curl -fsS -b "$COOKIE_JAR" "$BASE/api/orgs/mine" | jq .
 
 使用静态 SDK 在同一线程依次创建 `URL root → CALL service → SQL query → Event done`，
 按反向顺序 complete，保存 SDK sender 观测、真实接收响应、ClickHouse `nc_raw_tree.payload`、
-`/api/traces/{messageId}` 响应和页面截图。根完成前不得发送子记录；根完成后仅一棵树、四个节点，
+`/api/message-trees/{messageId}` 与 `/api/traces/{id}` 响应及页面截图。根完成前不得发送子记录；根完成后仅一棵树、四个节点，
 节点 timestamp 为创建时间，父子关系为 `service→root`、`query→service`、`done→query`。
 SQL/CALL/URL 在报表各计一次，父耗时包含子耗时，Event 不显示耗时。
 
 另测兄弟节点、三层递归、父先 complete 导致后代 INCOMPLETE、重复 complete、
 clear 丢弃未完成树、超节点上限整树丢弃、并发线程隔离及 Servlet 真实异步移交/完成。
-Trace payload 与 HTTP span 的 `parentNodeId` 必须读回一致；旧平铺数据不伪造父节点。
+Trace payload 与 HTTP 节点的 `parentNodeId` 必须读回一致。
 伪造悬空父节点、自引用及环时须整树 REJECTED，不产生报表或原始树。
 无真实上报条件时记 BLOCKED，不可用离线 Protobuf/Mock 存储规格或默认 mock 页面代替现场验收。
 
@@ -136,7 +136,7 @@ protoc --encode=neocat.ingest.v1.IngestRequest -I proto proto/neocat/ingest/v1/i
 protocol_version: "1.0"
 trees {
   service_name: "it-order" instance_id: "it-host-1"
-  message_id: "$ID" root_message_id: "$ID"
+  trace_id: "4bf92f3577b34da6a3ce929d0e0e4736" message_id: "$ID"
   tree_timestamp: $TS_MS
   nodes {
     node_id: "n1" kind: TRANSACTION category: "URL" name: "GET /it"
@@ -163,7 +163,7 @@ curl -sS -b "$COOKIE_JAR" \
   "$BASE/api/reports/series?service=it-order&kind=TRANSACTION&type=URL&name=GET%20%2Fit&range=RECENT_1H" | jq .
 ```
 
-用两个不同实例、故障节点、Metric/Heartbeat/RemoteCall 与跨服务 `root_message_id` 继续扩充样本；提交前记录实际 payload 的 SHA256 和时间戳。重要：当前 `Trace` 采样率低于 1 时不能要求每条树都能下钻。生成过期数据时以**当前平台时区自然小时**计算，而非仅用固定“3 小时前”猜测。
+用两个不同实例、故障节点、Metric/Heartbeat/RemoteCall 与跨服务 `trace_id` / `parent_message_id` / `caller_node_id` 继续扩充样本；提交前记录实际 payload 的 SHA256 和时间戳。重要：当前 `Trace` 采样率低于 1 时不能要求每条树都能下钻。生成过期数据时以**当前平台时区自然小时**计算，而非仅用固定“3 小时前”猜测。
 
 ## 5. 大盘、告警可操作示例与真实 SQL 判据
 

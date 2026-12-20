@@ -25,7 +25,7 @@ class IngestValidationSpec extends Specification {
 
     static MessageTree tree(String messageId = "m-1", String service = "order",
                            String instance = "10.0.0.8", List<RawNode> nodes = null) {
-        new MessageTree(service, instance, messageId, messageId, null, 1790000000000L,
+        new MessageTree(service, instance, messageId, messageId, null, "", 1790000000000L,
                 nodes == null ? [node()] : nodes)
     }
 
@@ -123,18 +123,18 @@ class IngestValidationSpec extends Specification {
 
         where:
         field          | bad
-        "serviceName"  | tree().with { new MessageTree(null, it.getInstanceId(), it.getMessageId(), it.getRootMessageId(), it.getParentMessageId(), it.getTreeTimestamp(), it.getNodes()) }
-        "serviceName空" | tree().with { new MessageTree("  ", it.getInstanceId(), it.getMessageId(), it.getRootMessageId(), it.getParentMessageId(), it.getTreeTimestamp(), it.getNodes()) }
-        "instanceId"   | tree().with { new MessageTree(it.getServiceName(), null, it.getMessageId(), it.getRootMessageId(), it.getParentMessageId(), it.getTreeTimestamp(), it.getNodes()) }
-        "messageId"    | tree().with { new MessageTree(it.getServiceName(), it.getInstanceId(), null, it.getRootMessageId(), it.getParentMessageId(), it.getTreeTimestamp(), it.getNodes()) }
+        "serviceName"  | tree().with { new MessageTree(null, it.getInstanceId(), it.getTraceId(), it.getMessageId(), it.getParentMessageId(), it.getCallerNodeId(), it.getTreeTimestamp(), it.getNodes()) }
+        "serviceName空" | tree().with { new MessageTree("  ", it.getInstanceId(), it.getTraceId(), it.getMessageId(), it.getParentMessageId(), it.getCallerNodeId(), it.getTreeTimestamp(), it.getNodes()) }
+        "instanceId"   | tree().with { new MessageTree(it.getServiceName(), null, it.getTraceId(), it.getMessageId(), it.getParentMessageId(), it.getCallerNodeId(), it.getTreeTimestamp(), it.getNodes()) }
+        "messageId"    | tree().with { new MessageTree(it.getServiceName(), it.getInstanceId(), it.getTraceId(), null, it.getParentMessageId(), it.getCallerNodeId(), it.getTreeTimestamp(), it.getNodes()) }
     }
 
     def "字段长度超过 256 被拒"() {
         given:
         def longName = "x" * 257
         def bad = tree().with {
-            new MessageTree(longName, it.getInstanceId(), it.getMessageId(), it.getRootMessageId(),
-                    it.getParentMessageId(), it.getTreeTimestamp(), it.getNodes())
+            new MessageTree(longName, it.getInstanceId(), it.getTraceId(), it.getMessageId(),
+                    it.getParentMessageId(), it.getCallerNodeId(), it.getTreeTimestamp(), it.getNodes())
         }
 
         when:
@@ -149,8 +149,8 @@ class IngestValidationSpec extends Specification {
         given:
         def exact = "x" * 256
         def ok = tree().with {
-            new MessageTree(exact, it.getInstanceId(), it.getMessageId(), it.getRootMessageId(),
-                    it.getParentMessageId(), it.getTreeTimestamp(), it.getNodes())
+            new MessageTree(exact, it.getInstanceId(), it.getTraceId(), it.getMessageId(),
+                    it.getParentMessageId(), it.getCallerNodeId(), it.getTreeTimestamp(), it.getNodes())
         }
 
         when:
@@ -165,7 +165,7 @@ class IngestValidationSpec extends Specification {
     def "单树节点数超过 3000 被拒"() {
         given:
         def nodes = (1..3001).collect { node("n-$it") }
-        def bad = new MessageTree("order", "10.0.0.8", "m-1", "m-1", null, 1790000000000L, nodes)
+        def bad = new MessageTree("order", "10.0.0.8", "m-1", "m-1", null, "", 1790000000000L, nodes)
 
         when:
         def outcome = validator.validateTree(bad)
@@ -178,7 +178,7 @@ class IngestValidationSpec extends Specification {
     def "单树节点数正好 3000 通过"() {
         given:
         def nodes = (1..3000).collect { node("n-$it") }
-        def ok = new MessageTree("order", "10.0.0.8", "m-1", "m-1", null, 1790000000000L, nodes)
+        def ok = new MessageTree("order", "10.0.0.8", "m-1", "m-1", null, "", 1790000000000L, nodes)
 
         when:
         def outcome = validator.validateTree(ok)
@@ -267,7 +267,7 @@ class IngestValidationSpec extends Specification {
         given:
         def trees = [
                 tree("m-1"),
-                new MessageTree("pay", "10.0.1.1", "m-2", "m-1", "m-1", 1790000000000L,
+                new MessageTree("pay", "10.0.1.1", "m-1", "m-2", "m-1", "", 1790000000000L,
                         [node("n-1", NodeKind.TRANSACTION, "0", 5L, "URL", "POST /pay")])
         ]
 

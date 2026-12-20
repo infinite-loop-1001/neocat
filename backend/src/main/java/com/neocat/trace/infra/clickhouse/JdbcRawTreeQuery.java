@@ -39,12 +39,12 @@ public class JdbcRawTreeQuery implements RawTreeQuery {
     public void insertTree(TraceTreeRow row) {
         jdbc.update("""
                 INSERT INTO neocat.nc_raw_tree
-                  (service, instance, trace_id, message_id, root_message_id, parent_message_id,
+                  (service, instance, trace_id, message_id, parent_message_id,
                    caller_node_id, tree_timestamp, fingerprint, payload)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 row.getService(), row.getInstance(), row.getTraceId(), row.getMessageId(),
-                row.getRootMessageId(), row.getParentMessageId(), row.getCallerNodeId(),
+                row.getParentMessageId(), row.getCallerNodeId(),
                 Timestamp.from(row.getTreeTimestamp().truncatedTo(ChronoUnit.MILLIS)), row.getFingerprint(), row.getPayload());
     }
 
@@ -52,11 +52,11 @@ public class JdbcRawTreeQuery implements RawTreeQuery {
     public void insertRelation(TraceRelationRow row) {
         jdbc.update("""
                 INSERT INTO neocat.nc_trace_relation
-                  (trace_id, message_id, root_message_id, parent_message_id, caller_node_id,
+                  (trace_id, message_id, parent_message_id, caller_node_id,
                    service, instance, tree_timestamp)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
                 """,
-                row.getTraceId(), row.getMessageId(), row.getRootMessageId(),
+                row.getTraceId(), row.getMessageId(),
                 row.getParentMessageId(), row.getCallerNodeId(),
                 row.getService(), row.getInstance(), Timestamp.from(row.getTreeTimestamp().truncatedTo(ChronoUnit.MILLIS)));
     }
@@ -67,7 +67,7 @@ public class JdbcRawTreeQuery implements RawTreeQuery {
         List<TraceTreeRow> rows;
         if (Objects.nonNull(traceIdPrefix)) {
             rows = jdbc.query("""
-                    SELECT service, instance, trace_id, message_id, root_message_id, parent_message_id,
+                    SELECT service, instance, trace_id, message_id, parent_message_id,
                            caller_node_id, tree_timestamp, fingerprint, payload
                     FROM neocat.nc_raw_tree
                     WHERE trace_id = ? AND message_id = ?
@@ -76,7 +76,7 @@ public class JdbcRawTreeQuery implements RawTreeQuery {
                     """, TREE_ROW_MAPPER, traceIdPrefix, messageId);
         } else {
             rows = jdbc.query("""
-                    SELECT service, instance, trace_id, message_id, root_message_id, parent_message_id,
+                    SELECT service, instance, trace_id, message_id, parent_message_id,
                            caller_node_id, tree_timestamp, fingerprint, payload
                     FROM neocat.nc_raw_tree
                     WHERE message_id = ?
@@ -90,7 +90,7 @@ public class JdbcRawTreeQuery implements RawTreeQuery {
     @Override
     public List<TraceTreeRow> selectTreesByTraceId(String traceId) {
         return jdbc.query("""
-                SELECT service, instance, trace_id, message_id, root_message_id, parent_message_id,
+                SELECT service, instance, trace_id, message_id, parent_message_id,
                        caller_node_id, tree_timestamp, fingerprint, payload
                 FROM neocat.nc_raw_tree
                 WHERE trace_id = ?
@@ -101,7 +101,7 @@ public class JdbcRawTreeQuery implements RawTreeQuery {
     @Override
     public List<TraceTreeRow> selectTreesByServiceAndRange(String service, Instant from, Instant to) {
         return jdbc.query("""
-                SELECT service, instance, trace_id, message_id, root_message_id, parent_message_id,
+                SELECT service, instance, trace_id, message_id, parent_message_id,
                        caller_node_id, tree_timestamp, fingerprint, payload
                 FROM neocat.nc_raw_tree
                 WHERE service = ? AND tree_timestamp >= ? AND tree_timestamp < ?
@@ -140,7 +140,7 @@ public class JdbcRawTreeQuery implements RawTreeQuery {
         List<TraceRelationRow> rows;
         if (Objects.nonNull(traceIdPrefix)) {
             rows = jdbc.query("""
-                    SELECT trace_id, message_id, root_message_id, parent_message_id, caller_node_id,
+                    SELECT trace_id, message_id, parent_message_id, caller_node_id,
                            service, instance, tree_timestamp
                     FROM neocat.nc_trace_relation
                     WHERE trace_id = ? AND message_id = ?
@@ -149,7 +149,7 @@ public class JdbcRawTreeQuery implements RawTreeQuery {
                     """, RELATION_ROW_MAPPER, traceIdPrefix, messageId);
         } else {
             rows = jdbc.query("""
-                    SELECT trace_id, message_id, root_message_id, parent_message_id, caller_node_id,
+                    SELECT trace_id, message_id, parent_message_id, caller_node_id,
                            service, instance, tree_timestamp
                     FROM neocat.nc_trace_relation
                     WHERE message_id = ?
@@ -163,7 +163,7 @@ public class JdbcRawTreeQuery implements RawTreeQuery {
     @Override
     public List<TraceRelationRow> selectRelationsByTraceId(String traceId) {
         return jdbc.query("""
-                SELECT trace_id, message_id, root_message_id, parent_message_id, caller_node_id,
+                SELECT trace_id, message_id, parent_message_id, caller_node_id,
                        service, instance, tree_timestamp
                 FROM neocat.nc_trace_relation
                 WHERE trace_id = ?
@@ -218,7 +218,6 @@ public class JdbcRawTreeQuery implements RawTreeQuery {
                     rs.getString("instance"),
                     rs.getString("trace_id"),
                     rs.getString("message_id"),
-                    rs.getString("root_message_id"),
                     rs.getString("parent_message_id"),
                     rs.getString("caller_node_id"),
                     rs.getTimestamp("tree_timestamp").toInstant(),
@@ -229,7 +228,6 @@ public class JdbcRawTreeQuery implements RawTreeQuery {
             (ResultSet rs, int rowNum) -> new TraceRelationRow(
                     rs.getString("trace_id"),
                     rs.getString("message_id"),
-                    rs.getString("root_message_id"),
                     rs.getString("parent_message_id"),
                     rs.getString("caller_node_id"),
                     rs.getString("service"),

@@ -32,8 +32,6 @@ final class TraceContext {
 
     private String parentMessageId;
 
-    private String rootMessageId;
-
     private String traceFlags;
 
     private String traceState;
@@ -46,7 +44,6 @@ final class TraceContext {
         this.traceId = "";
         this.callerNodeId = "";
         this.parentMessageId = "";
-        this.rootMessageId = "";
         this.traceFlags = W3cTraceContext.DEFAULT_FLAGS;
         this.traceState = "";
     }
@@ -118,19 +115,17 @@ final class TraceContext {
         if (Objects.isNull(activeNodeId) || activeNodeId.isBlank()) {
             return null;
         }
-        String outboundTraceState = W3cTraceCodec.formatTraceStateWithNeoCat(
-                traceState, tree.getMessageId(), tree.getRootMessageId());
+        String outboundTraceState = W3cTraceCodec.formatTraceStateWithNeoCat(traceState, tree.getMessageId());
         return new W3cTraceContext(
-                tree.getTraceId(), activeNodeId, traceFlags, outboundTraceState,
-                tree.getMessageId(), tree.getRootMessageId());
+                tree.getTraceId(), activeNodeId, traceFlags, outboundTraceState, tree.getMessageId());
     }
 
     synchronized void attachTrace(String upstreamTraceId, String upstreamCallerNodeId) {
-        attachTrace(upstreamTraceId, upstreamCallerNodeId, "", "");
+        attachTrace(upstreamTraceId, upstreamCallerNodeId, "");
     }
 
     synchronized void attachTrace(String upstreamTraceId, String upstreamCallerNodeId,
-                                  String upstreamParentMessageId, String upstreamRootMessageId) {
+                                  String upstreamParentMessageId) {
         String normalizedTraceId = Objects.requireNonNullElse(upstreamTraceId, "").trim();
         String normalizedCallerId = Objects.requireNonNullElse(upstreamCallerNodeId, "").trim();
         if (!TraceIds.isValidTraceId(normalizedTraceId)) {
@@ -139,7 +134,6 @@ final class TraceContext {
         this.traceId = normalizedTraceId;
         this.callerNodeId = TraceIds.isValidNodeId(normalizedCallerId) ? normalizedCallerId : "";
         this.parentMessageId = normalizeMessageId(upstreamParentMessageId);
-        this.rootMessageId = normalizeMessageId(upstreamRootMessageId);
         this.traceFlags = W3cTraceContext.DEFAULT_FLAGS;
         this.traceState = "";
     }
@@ -151,7 +145,6 @@ final class TraceContext {
         this.traceId = incoming.getTraceId();
         this.callerNodeId = incoming.getCallerNodeId();
         this.parentMessageId = normalizeMessageId(incoming.getParentMessageId());
-        this.rootMessageId = normalizeMessageId(incoming.getRootMessageId());
         this.traceFlags = incoming.getTraceFlags();
         this.traceState = incoming.getTraceState();
     }
@@ -228,17 +221,8 @@ final class TraceContext {
         if (Objects.isNull(tree)) {
             String effectiveTraceId = TraceIds.isValidTraceId(traceId) ? traceId : TraceIds.newTraceId();
             String messageId = effectiveTraceId + "-" + firstMessage.getNodeId();
-            boolean entryTree = callerNodeId.isBlank() && parentMessageId.isBlank();
-            String effectiveRootMessageId;
-            if (entryTree) {
-                effectiveRootMessageId = messageId;
-            } else if (!rootMessageId.isBlank()) {
-                effectiveRootMessageId = rootMessageId;
-            } else {
-                effectiveRootMessageId = "";
-            }
             tree = new LocalMessageTree(client.serviceName(), client.instanceId(),
-                    effectiveTraceId, messageId, effectiveRootMessageId, parentMessageId, callerNodeId);
+                    effectiveTraceId, messageId, parentMessageId, callerNodeId);
             ACTIVE.add(this);
             // 注册与停机可能并发；停机遍历没看见的 Context 不再接受消息。
             if (!client.enabled()) {

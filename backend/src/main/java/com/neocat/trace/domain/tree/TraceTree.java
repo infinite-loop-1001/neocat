@@ -14,7 +14,7 @@ import org.springframework.modulith.NamedInterface;
  * <ul>
  *   <li>{@code traceId}：W3C 32 位小写 hex，跨服务 Trace 聚合主键；</li>
  *   <li>{@code messageId}：单棵本地树的全局唯一幂等键；</li>
- *   <li>{@code rootMessageId}：可选，NeoCat 入口树 ID（与 {@code traceId} 严格分开）；</li>
+ *   <li>{@code parentMessageId}：可选，跨服务调用时的直接来源（上游）MessageTree ID；</li>
  *   <li>{@code callerNodeId}：W3C 16 位小写 hex，触发本次调用的上游 Transaction {@code nodeId}；</li>
  *   <li>{@code nodes}：本服务内部的全部消息节点（TRANSACTION / EVENT / HEARTBEAT / METRIC）。</li>
  * </ul>
@@ -28,8 +28,6 @@ public class TraceTree {
     private final String traceId;
 
     private final String messageId;
-
-    private final String rootMessageId;
 
     private final String parentMessageId;
 
@@ -45,20 +43,11 @@ public class TraceTree {
 
     private final List<TraceNode> nodes;
 
-    public TraceTree(String messageId, String rootMessageId, String parentMessageId, String serviceName,
-                     String instanceId, long treeTimestamp, String fingerprint, List<TraceNode> nodes) {
-        this(Objects.nonNull(rootMessageId) && !rootMessageId.isBlank() ? rootMessageId : messageId,
-                messageId, rootMessageId, parentMessageId, "",
-                serviceName, instanceId, treeTimestamp, fingerprint, nodes);
-    }
-
-    @Default
-    public TraceTree(String traceId, String messageId, String rootMessageId, String parentMessageId,
+    public TraceTree(String traceId, String messageId, String parentMessageId,
                      String callerNodeId, String serviceName, String instanceId,
                      long treeTimestamp, String fingerprint, List<TraceNode> nodes) {
         this.traceId = Objects.isNull(traceId) ? "" : traceId;
         this.messageId = messageId;
-        this.rootMessageId = Objects.isNull(rootMessageId) ? "" : rootMessageId;
         this.parentMessageId = Objects.isNull(parentMessageId) ? "" : parentMessageId;
         this.callerNodeId = Objects.isNull(callerNodeId) ? "" : callerNodeId;
         this.serviceName = serviceName;
@@ -72,9 +61,6 @@ public class TraceTree {
         if (Objects.nonNull(traceId) && !traceId.isBlank()) {
             return traceId;
         }
-        if (Objects.nonNull(rootMessageId) && !rootMessageId.isBlank()) {
-            return rootMessageId;
-        }
         return messageId;
     }
 
@@ -84,11 +70,5 @@ public class TraceTree {
 
     public boolean hasParent() {
         return hasCaller() || (Objects.nonNull(parentMessageId) && !parentMessageId.isBlank());
-    }
-
-    /**
-     * 仅供 MapStruct 选择完整构造器。
-     */
-    private @interface Default {
     }
 }

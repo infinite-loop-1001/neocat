@@ -171,14 +171,16 @@ class NeoCatSdkSpec extends Specification {
         ids.toSet().size() == 20
     }
 
-    def "无上游时 rootMessageId 等于自身的 messageId"() {
+    def "无上游时 parentMessageId 与 callerNodeId 为空且 messageId 包含 traceId"() {
         when:
         NeoCat.logEvent("business", "e", "0")
         NeoCat.awaitFlush(2000)
 
         then:
         def tree = sender.trees()[0]
-        tree.rootMessageId == tree.messageId
+        tree.parentMessageId == ""
+        tree.callerNodeId == ""
+        tree.messageId == "${tree.traceId}-${tree.getNodes(0).nodeId}"
     }
 
     def "attachTrace 后上游 W3C traceId 与 callerNodeId 被带入树"() {
@@ -196,7 +198,6 @@ class NeoCatSdkSpec extends Specification {
         tree.traceId == traceId
         tree.callerNodeId == callerNodeId
         tree.messageId == "${traceId}-${tree.getNodes(0).nodeId}"
-        tree.rootMessageId == ""
     }
 
     def "attachTrace 只影响后续记录，不污染此前已入队的树"() {

@@ -200,12 +200,11 @@ bucket 只覆盖粒度，不改变窗口
 | GET | `/api/reports/heartbeat/instances?service=&metric=&range=&page=&size=` | 可搜索分页实例表 |
 | — | — | 环比请求（`mom`）→ 400 `INVALID_PARAM`（一期不做） |
 
-> 2026-10-02：真实协议、Java SDK、后端分析和查询已扩展到 20 项。原有堆 used/max、GC
-> 总次数/耗时、线程数之外，增加 young/old/metaspace 的 used/committed/max 与
-> young/old/full GC count/time。每实例每桶取事件时间最后一次有效采样，粗桶也是最后值，
-> 不求和、不取最大值。GC 显示启动以来累计值，重启归零保留。旧历史没有最后值列时为空缺。
-> SDK `logJvmHeartbeat()` 仅显式采样已识别 MXBean；不安装定时器，无法区分 Full GC 不上报，
-> 可通过手动载荷显式提供；未定义值不补零。图表点分展示名与接口 key 仍是两套标识。
+> 当前协议、Java SDK、后端分析与查询统一覆盖 20 项 JVM Heartbeat 指标（堆 `used`/`max`、GC 总次数/耗时、
+> 线程数、`young`/`old`/`metaspace` 的 `used`/`committed`/`max`、以及 `young`/`old`/`full` GC 的 count/time）。
+> 每实例每桶取事件时间最后一次有效采样，粗桶同样取最后值（不求和、不取最大值）。GC 显示启动以来累计值，重启归零保留。
+> 缺失或未定义值保持 `null`，不补零。SDK `logJvmHeartbeat()` 仅显式采样已识别 MXBean，不安装定时器；
+> 无法区分 Full GC 时不上报，可通过手动载荷显式提供。图表点分展示名与接口 key 为两套标识。
 
 ### 4.7 Metric
 
@@ -214,10 +213,9 @@ bucket 只覆盖粒度，不改变窗口
 | GET | `/api/reports/metric/list?service=&hour=` | 该小时排名序列（≤1000 真实 + `other`），含 `rank`、`reportCount` |
 | GET | `/api/reports/metric/series?service=&metric=&labels=&stat=&range=&bucket=&mom=` | 具体组合趋势；跨小时被并入 other 的小时返回缺口 + `quality=MERGED_OTHER` |
 
-#### Metric count 总览与详情（前后端共享契约，2026-10-02）
+#### Metric count 总览与详情
 
-Metric 页面不从旧排名列表累加总量，使用以下独立契约。真实后端新增 `MetricCountController`，
-当前小时查内存，历史查 ClickHouse；不会回退到硬编码指标或随机趋势。
+Metric 页面使用以下独立契约（`MetricCountController`），当前小时查内存，历史查 ClickHouse：
 
 | 方法 | 路径 | 响应（与现有报表一致，直接 JSON，无额外 data 包装） |
 |---|---|---|
@@ -235,10 +233,9 @@ Metric 页面不从旧排名列表累加总量，使用以下独立契约。真�
   不会退化为全量查询。最多 32 键、每键 100 值、JSON 16 KiB。重复值去重、空数组忽略。
 - count 使用 `value_count`（数值观测次数），不能用一般调用 `count` 或 `value_sum`。
   历史按粒度选择一个源层级，保留标签身份后合成目标桶。标签元数据记录实际写桶归属，
-  老历史缺元数据不能准确筛选时保持 `MERGED_OTHER` 缺口。
-- 当前实现独立序列名额为小时内先到先得，count 不依赖重新选举 TopN；新元数据记录实际
-  归属，不根据后续排名重写解释已落库身份。严格按次数重选并搬迁分布仍非本轮实现。
-- 当前 count 页不增加数值统计、分位、环比或大盘钉选；既有旧接口继续保留。
+  缺少元数据不能准确筛选时保持 `MERGED_OTHER` 缺口。
+- 独立序列名额为小时内先到先得，count 不依赖重新选举 TopN；标签元数据记录实际归属。
+- count 页不包含数值统计、分位、环比或大盘钉选。
 - ClickHouse 按 `06-clickhouse-schema.sql` 初始化后再部署应用。
   桶按来源/key/时间/版本先去重快照，再汇总，避免分钟刷新与整点补刷重复计数。
 
@@ -251,12 +248,15 @@ Metric 页面不从旧排名列表累加总量，使用以下独立契约。真�
 | GET | `/api/reports/dependency/series?service=&peer=&direction=&stat=&range=&bucket=` | 服务对趋势 |
 | GET | `/api/reports/dependency/samples?service=&peer=&direction=&range=` | 代表性 Trace 入口 |
 
-### 4.9 取样与 Trace
+### 4.9 取样、单服务 MessageTree 与跨服务 Trace
 
 | 方法 | 路径 | 说明 |
 |---|---|---|
 | GET | `/api/reports/samples?kind=&service=&type=&name=&range=&instances=&problemCategory=` | 最近 **30** 条，事件时间倒序，多行 |
-| GET | `/api/traces/{messageId}` | 组装 Trace；超 7 天 → 410 `TRACE_EXPIRED` |
+| GET | `/api/message-trees/{messageId}` | 单服务本地 `MessageTree`（不含跨服务合并）；超 7 天 → 410 `TRACE_EXPIRED`，未找到 → 404 `TRACE_NOT_FOUND` |
+| GET | `/api/traces/{id}` | 按 `traceId` 组装跨服务 Trace（也支持传 `messageId` 反查并回传 `focusMessageId`）；超 7 天 → 410 `TRACE_EXPIRED` |
+
+响应字段详见 [14-w3c-trace-propagation-and-tree-merge.md](./14-w3c-trace-propagation-and-tree-merge.md)。
 
 **取样响应**
 
@@ -344,8 +344,7 @@ Metric 页面不从旧排名列表累加总量，使用以下独立契约。真�
 ```
 
 `isUndefined` 固定为除零点数组（不是布尔值），没有除零点时返回 `[]`；缺数仍归入
-`gaps`，两类点的 `value` 都保持 `null`，不改为 0。2026-10-08 经用户确认，将旧
-`undefined` 字段统一改名为 `isUndefined`，不再输出旧键，调用方须同步升级。
+`gaps`，两类点的 `value` 都保持 `null`，不改为 0。
 当前前端 mock 只生成趋势、未计算真实公式除零，因此返回空的 `isUndefined` 数组；
 非空除零数组由后端离线契约规格覆盖，真实端口表现仍需现场验收。
 
@@ -436,7 +435,8 @@ Metric 页面不从旧排名列表累加总量，使用以下独立契约。真�
 | `/svc/:service/metric` | Metric | `/api/reports/metric/*` |
 | `/svc/:service/metric/:metric` | Metric count 详情 | `/api/reports/metric/labels`、`/api/reports/metric/count` |
 | `/svc/:service/dependency` | 依赖 | `/api/reports/dependency/*` |
-| `/trace/:messageId` | Trace | `GET /api/traces/{id}` |
+| `/message-trees/:messageId` | 单服务 MessageTree | `GET /api/message-trees/{messageId}` |
+| `/trace`、`/trace/:traceId` | 跨服务 Trace | `GET /api/traces/{id}` |
 | `/dashboards` | 我的叶子大盘列表 | `GET /api/orgs/mine` + `/api/dashboards` |
 | `/dashboards/:id` | 大盘与卡片 | `/api/dashboards/{id}` + `/api/cards/{id}/series` |
 | `/alerts` | 告警规则 | `/api/alerts` |

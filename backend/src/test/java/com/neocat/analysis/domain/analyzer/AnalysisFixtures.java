@@ -26,7 +26,7 @@ public final class AnalysisFixtures {
 
     public static MessageTree treeWithTimes(String service, String instance, long treeTimestamp, List<RawNode> nodes) {
         String messageId = service + "-" + treeTimestamp + "-" + nodes.size();
-        return new MessageTree(service, instance, messageId, messageId, null, treeTimestamp, nodes);
+        return new MessageTree(service, instance, messageId, messageId, null, "", treeTimestamp, nodes);
     }
 
     public static MessageTree tree(String service, String instance, long timestamp,

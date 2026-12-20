@@ -95,9 +95,6 @@ public class TreeValidator {
         if (Objects.nonNull(tree.getTraceId()) && tree.getTraceId().length() > MAX_FIELD_LENGTH) {
             return ValidationOutcome.reject(ValidationOutcome.MALFORMED_TREE, "traceId 过长");
         }
-        if (Objects.nonNull(tree.getRootMessageId()) && tree.getRootMessageId().length() > MAX_FIELD_LENGTH) {
-            return ValidationOutcome.reject(ValidationOutcome.MALFORMED_TREE, "rootMessageId 过长");
-        }
         if (Objects.nonNull(tree.getParentMessageId()) && tree.getParentMessageId().length() > MAX_FIELD_LENGTH) {
             return ValidationOutcome.reject(ValidationOutcome.MALFORMED_TREE, "parentMessageId 过长");
         }

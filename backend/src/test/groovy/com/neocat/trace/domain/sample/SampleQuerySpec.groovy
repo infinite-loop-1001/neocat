@@ -37,7 +37,7 @@ class SampleQuerySpec extends Specification {
 
     def treeWithUrlSpan(String messageId, String service, Instant at, String url,
                         String status = "0", long durationMs = 10L) {
-        new TraceTree(messageId, messageId, null, service, service + "-ip", at.toEpochMilli(),
+        new TraceTree(messageId, messageId, null, "", service, service + "-ip", at.toEpochMilli(),
                 "fp-" + messageId,
                 [new TraceNode("n-1", "TRANSACTION", "URL", url, status, at.toEpochMilli(),
                         durationMs, null, [:])])
@@ -140,10 +140,10 @@ class SampleQuerySpec extends Specification {
 
     def "按实例筛选"() {
         given:
-        def trees = [new TraceTree("m1", "m1", null, "order", "10.0.0.8", NOW.minusSeconds(10).toEpochMilli(),
+        def trees = [new TraceTree("m1", "m1", null, "", "order", "10.0.0.8", NOW.minusSeconds(10).toEpochMilli(),
                 "fp1", [new TraceNode("n-1", "TRANSACTION", "URL", "/a", "0",
                 NOW.minusSeconds(10).toEpochMilli(), 10L, null, [:])]),
-                new TraceTree("m2", "m2", null, "order", "10.0.0.9", NOW.minusSeconds(10).toEpochMilli(),
+                new TraceTree("m2", "m2", null, "", "order", "10.0.0.9", NOW.minusSeconds(10).toEpochMilli(),
                 "fp2", [new TraceNode("n-1", "TRANSACTION", "URL", "/a", "0",
                 NOW.minusSeconds(10).toEpochMilli(), 10L, null, [:])])]
         candidates('order', FROM, TO, trees)
@@ -158,10 +158,10 @@ class SampleQuerySpec extends Specification {
 
     def "按分类筛选：URL 查询不返回 SQL 调用"() {
         given:
-        def trees = [new TraceTree("m-url", "m-url", null, "order", "ip", NOW.minusSeconds(10).toEpochMilli(),
+        def trees = [new TraceTree("m-url", "m-url", null, "", "order", "ip", NOW.minusSeconds(10).toEpochMilli(),
                 "fp1", [new TraceNode("n-1", "TRANSACTION", "URL", "/a", "0",
                 NOW.minusSeconds(10).toEpochMilli(), 10L, null, [:])]),
-                new TraceTree("m-sql", "m-sql", null, "order", "ip", NOW.minusSeconds(10).toEpochMilli(),
+                new TraceTree("m-sql", "m-sql", null, "", "order", "ip", NOW.minusSeconds(10).toEpochMilli(),
                 "fp2", [new TraceNode("n-1", "TRANSACTION", "SQL", "select1", "0",
                 NOW.minusSeconds(10).toEpochMilli(), 10L, null, [:])])]
         candidates('order', FROM, TO, trees)
@@ -173,7 +173,7 @@ class SampleQuerySpec extends Specification {
 
     def "Problem 查询按分类筛选"() {
         given:
-        candidates('order', FROM, TO, [new TraceTree("m-ex", "m-ex", null, "order", "ip", NOW.minusSeconds(10).toEpochMilli(),
+        candidates('order', FROM, TO, [new TraceTree("m-ex", "m-ex", null, "", "order", "ip", NOW.minusSeconds(10).toEpochMilli(),
                 "fp1", [new TraceNode("n-1", "TRANSACTION", "EXCEPTION", "java.lang.NullPointerException",
                 "ERROR", NOW.minusSeconds(10).toEpochMilli(), 10L, "boom", [:])])])
 
