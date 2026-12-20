@@ -1,12 +1,66 @@
 <template>
   <section class="workspace-panel problem-panel">
-    <header class="panel-head">
-      <h2>Problem</h2>
-      <TimeScope :bucket-seconds="600" @change="onRange" />
-    </header>
+    <PageHeader title="Problem" :breadcrumb="`${service} / Problem`">
+      <TimeScope :initial-range="range" :bucket-seconds="600" @change="onRange" />
+    </PageHeader>
+
+    <div class="table-toolbar">
+      <div class="table-toolbar-group">
+        <input
+          v-model="search"
+          class="field"
+          type="search"
+          placeholder="筛选异常类名或慢调用 Name..."
+          aria-label="筛选问题"
+        />
+        <div class="preset-group" role="group" aria-label="分类显示">
+          <button
+            class="preset-btn"
+            :class="{ 'is-active': !onlyNonEmpty }"
+            type="button"
+            @click="onlyNonEmpty = false"
+          >全部分类 ({{ groups.length }})</button>
+          <button
+            class="preset-btn"
+            :class="{ 'is-active': onlyNonEmpty }"
+            type="button"
+            @click="onlyNonEmpty = true"
+          >仅有数据 ({{ nonEmptyCount }})</button>
+        </div>
+
+        <div class="slow-threshold-bar" role="group" aria-label="慢耗时筛选">
+          <span class="field-label" style="margin: 0">慢耗时 &gt;</span>
+          <div class="slow-threshold-input-wrap">
+            <input
+              v-model="minSlowMsDraft"
+              class="slow-threshold-input"
+              type="number"
+              min="0"
+              step="50"
+              placeholder="全部"
+              aria-label="慢耗时阈值毫秒"
+              @change="applyDraftThreshold"
+            />
+            <span class="slow-threshold-unit">ms</span>
+          </div>
+          <div class="preset-group">
+            <button
+              v-for="preset in SLOW_PRESETS"
+              :key="String(preset.value)"
+              class="preset-btn"
+              :class="{ 'is-active': minSlowMs === preset.value }"
+              type="button"
+              @click="setSlowPreset(preset.value)"
+            >{{ preset.label }}</button>
+          </div>
+        </div>
+      </div>
+
+      <span class="muted small mono">Samples: [l] 最新 · [o] 中段 · [g] 较早</span>
+    </div>
 
     <div class="problem-matrix">
-      <div v-for="group in groups" :key="group.category" class="problem-group">
+      <div v-for="group in visibleGroups" :key="group.category" class="problem-group">
         <div
           class="problem-group-title"
           :class="{
@@ -24,7 +78,7 @@
         <div class="problem-group-body">
           <table class="data-table problem-table">
             <colgroup>
-              <col />
+              <col class="col-name" />
               <col class="col-total" />
               <col class="col-p99" />
               <col class="col-samples" />
@@ -71,7 +125,7 @@
                 </td>
               </tr>
               <tr v-if="!group.rows.length">
-                <td colspan="4" class="problem-empty">当前范围内没有数据</td>
+                <td colspan="4" class="problem-empty">当前筛选条件下没有数据</td>
               </tr>
             </tbody>
           </table>
@@ -87,7 +141,8 @@ import { useRoute, useRouter } from "vue-router";
 import { problemLabel } from "../api/problem";
 import { api } from "../api";
 import TimeScope from "../components/TimeScope.vue";
-import { currentHourScope } from "../api/time-range";
+import PageHeader from "../components/PageHeader.vue";
+import { useTimeScope } from "../composables/useTimeScope";
 
 interface Sample {
   messageId: string;
@@ -103,14 +158,11 @@ interface Row {
   total: number;
   tp99: number | null;
   samples: Sample[];
-  /** 已上报的取样条数（含原始树已过期的），用于展示「本次可见 / 共上报」。 */
   sampleCount: number;
 }
 
 interface Group {
-  /** 展示用英文标签，如 `long-sql`。 */
   category: string;
-  /** 后端原始枚举值，如 `SLOW_SQL`，用于查阈值。 */
   rawCategory: string;
   total: number;
   supportsPercentile: boolean;
@@ -119,20 +171,62 @@ interface Group {
 
 const route = useRoute();
 const router = useRouter();
+const scope = useTimeScope();
 const service = computed(() => route.params.service as string);
 
 const groups = ref<Group[]>([]);
-// 默认窗口是当前整点小时，与 TimeScope 的默认一致（见 api/time-range）
-const range = ref(currentHourScope().range);
+const range = scope.range;
+const search = ref("");
+const onlyNonEmpty = ref(false);
+const minSlowMs = ref<number | null>(null);
+const minSlowMsDraft = ref("");
 
-/**
- * 条带字符：`l / o / g` 是**三个时间档**，不是状态。
- *
- * 取样按事件时间从新到旧排列，因此把整条切成三个连续区段：
- * 最新一段全是 `l`，中间一段全是 `o`，最旧一段全是 `g`。
- * 这样一眼能看出「这行最旧的取样在哪一段」，同时字符不携带任何状态含义。
- */
+const SLOW_PRESETS: { label: string; value: number | null }[] = [
+  { label: "全部", value: null },
+  { label: ">100ms", value: 100 },
+  { label: ">500ms", value: 500 },
+  { label: ">1000ms", value: 1000 },
+];
+
 const GLYPHS = ["l", "o", "g"] as const;
+
+const filteredGroups = computed(() => {
+  const kw = search.value.trim().toLowerCase();
+  const threshold = minSlowMs.value;
+  return groups.value.map((group) => {
+    const isSlowGroup = group.supportsPercentile;
+    const rows = group.rows.filter((row) => {
+      if (kw && !row.name.toLowerCase().includes(kw)) return false;
+      if (threshold !== null && isSlowGroup) {
+        const p99Ok = row.tp99 !== null && row.tp99 > threshold;
+        const sampleOk = row.samples.some((s) => s.durationMs > threshold);
+        if (!p99Ok && !sampleOk) return false;
+      }
+      return true;
+    });
+    return { ...group, rows };
+  });
+});
+
+const nonEmptyCount = computed(() => filteredGroups.value.filter((g) => g.rows.length > 0).length);
+const visibleGroups = computed(() =>
+  onlyNonEmpty.value ? filteredGroups.value.filter((g) => g.rows.length > 0) : filteredGroups.value,
+);
+
+function setSlowPreset(value: number | null) {
+  minSlowMs.value = value;
+  minSlowMsDraft.value = value === null ? "" : String(value);
+}
+
+function applyDraftThreshold() {
+  const raw = minSlowMsDraft.value.trim();
+  if (!raw) {
+    minSlowMs.value = null;
+    return;
+  }
+  const parsed = Number(raw);
+  minSlowMs.value = Number.isFinite(parsed) && parsed > 0 ? parsed : null;
+}
 
 function glyphAt(index: number, total: number): string {
   if (total <= 0) return GLYPHS[0];
@@ -146,8 +240,8 @@ function tooltip(sample: Sample): string {
   return `${time} · ${sample.durationMs} ms · ${state}`;
 }
 
-function onRange(payload: { range: string }) {
-  range.value = payload.range;
+function onRange(payload: { range: string; bucketSeconds: number }) {
+  scope.setScope(payload);
   void load();
 }
 
@@ -155,14 +249,12 @@ async function openMessageTree(messageId: string) {
   await router.push(`/message-trees/${encodeURIComponent(messageId)}`);
 }
 
-/** 点 Name 进入 Problem 趋势页；`:type` 用后端原始枚举，与 `/reports/series` 的 type 一致。 */
 async function openSeries(category: string, name: string) {
   await router.push(
     `/svc/${service.value}/problem/${encodeURIComponent(category)}/${encodeURIComponent(name)}`
   );
 }
 
-/** 拉取五类分组：先取分类，再逐类取聚合名与取样。 */
 async function load() {
   const categories = await api<
     { category: string; total: number; supportsPercentile: boolean }[]
@@ -193,7 +285,6 @@ async function load() {
             total: n.total,
             tp99: n.tp99,
             sampleCount: fetched.length,
-            // 原始树已过留存期的取样不再展示（不能下钻，留着只会打断条带的连续性）
             samples: fetched.filter((s) => s.traceAvailable),
           };
         })

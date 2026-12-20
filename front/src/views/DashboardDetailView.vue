@@ -1,16 +1,59 @@
 <template>
-  <section class="workspace-panel">
-    <header class="panel-head">
-      <h2>{{ board?.name ?? "大盘" }}</h2>
+  <section class="workspace-panel full-width-panel">
+    <PageHeader :title="board?.name ?? '大盘'" :breadcrumb="`Dashboards / ${board?.name ?? `#${dashboardId}`}`">
+      <TimeScope :initial-range="range" :bucket-seconds="bucketSeconds" @change="onRange" />
+      <button class="btn btn-primary" type="button" @click="openCreateDrawer">+ 添加卡片</button>
       <router-link class="btn btn-ghost" to="/dashboards">← 返回大盘列表</router-link>
-    </header>
+    </PageHeader>
 
-    <p class="hint">
-      一张卡片只绑定<strong>一个服务 + 一个指标对象</strong>；同一指标可引用多个统计项并做四则运算。
-      界面不列单位，但系统内部校验单位兼容，非法公式不能保存。
-    </p>
+    <p v-if="message" class="form-success" role="status">{{ message }}</p>
+    <p v-if="error" class="form-error" role="alert">{{ error }}</p>
 
-    <div class="card-editor">
+    <div v-if="!cards.length" class="empty-state">
+      该大盘还没有卡片。点击右上角「+ 添加卡片」绑定服务与指标公式。
+    </div>
+
+    <div v-else class="dashboard-card-grid">
+      <article v-for="card in cards" :key="card.id" class="dashboard-card">
+        <header class="dashboard-card-head">
+          <div class="dashboard-card-origin">
+            <span class="dashboard-origin-tag">大盘 · {{ board?.name ?? `#${dashboardId}` }}</span>
+            <span class="mono small muted">{{ card.service }} · {{ card.targetType }}</span>
+          </div>
+          <h3 class="dashboard-card-title">{{ card.targetName }}</h3>
+          <div class="dashboard-card-meta">
+            <span class="status mono">{{ card.formula }}</span>
+            <span class="status mono">{{ card.targetKind }}</span>
+            <span v-if="card.unit" class="status mono">{{ card.unit }}</span>
+            <span
+              v-for="(line, idx) in card.thresholdLines"
+              :key="idx"
+              class="status warn mono"
+            >{{ line.direction }} {{ line.value }}</span>
+          </div>
+        </header>
+
+        <div class="dashboard-card-body">
+          <ReportChart
+            :series="[{ name: card.formula, points: cardSeriesMap[card.id] ?? [] }]"
+            :threshold-lines="card.thresholdLines"
+          />
+        </div>
+
+        <footer class="dashboard-card-foot">
+          <button class="btn btn-ghost btn-sm" type="button" @click="startEdit(card)">编辑</button>
+          <button class="btn btn-ghost btn-sm" type="button" @click="toAlert(card)">创建告警</button>
+          <button class="btn btn-ghost btn-sm" type="button" @click="deleteTarget = card">删除</button>
+        </footer>
+      </article>
+    </div>
+
+    <SlideDrawer
+      :open="drawerOpen"
+      :title="editingCardId === null ? '添加大盘卡片' : `编辑卡片 #${editingCardId}`"
+      :subtitle="`大盘 · ${board?.name ?? `#${dashboardId}`}`"
+      @close="closeDrawer"
+    >
       <div class="form-grid-2">
         <div class="form-field">
           <label class="field-label" for="service">服务</label>
@@ -37,7 +80,7 @@
 
         <div class="form-field">
           <label class="field-label" for="target-name">名称（Name）</label>
-          <input id="target-name" v-model="draft.targetName" class="field mono" placeholder="Name，例如 POST /orders" />
+          <input id="target-name" v-model="draft.targetName" class="field mono" placeholder="例如 POST /orders" />
         </div>
 
         <div v-if="draft.targetKind === 'METRIC'" class="form-field is-full">
@@ -45,13 +88,13 @@
           <input id="metric-labels" v-model="draft.metricLabels" class="field mono" placeholder='例如 {"channel":["app"]}' />
         </div>
 
-        <div class="form-field">
+        <div class="form-field is-full">
           <label class="field-label" for="formula">公式</label>
           <input id="formula" v-model="draft.formula" class="field mono" placeholder="例如 failures / hits" />
         </div>
 
-        <div class="form-field">
-          <label class="field-label" for="time-range">时间范围</label>
+        <div class="form-field is-full">
+          <label class="field-label" for="time-range">默认时间范围</label>
           <select id="time-range" v-model="draft.timeRange" class="select-field">
             <option value="RECENT_1H">最近 1 小时</option>
             <option value="RECENT_3H">最近 3 小时</option>
@@ -75,61 +118,26 @@
         </div>
       </div>
 
-      <div class="alert-actions">
+      <p class="hint">公式变更会让关联的组织告警跟随新公式，并自动关闭、清零窗口。</p>
+      <p v-if="drawerError" class="form-error" role="alert">{{ drawerError }}</p>
+
+      <template #footer>
+        <button class="btn btn-ghost" type="button" @click="closeDrawer">取消</button>
         <button class="btn btn-primary" type="button" @click="save">
-          {{ editingCardId === null ? "保存卡片" : `更新卡片 #${editingCardId}` }}
+          {{ editingCardId === null ? "保存卡片" : "更新卡片" }}
         </button>
-        <button v-if="editingCardId !== null" class="btn btn-ghost" type="button" @click="cancelEdit">取消编辑</button>
-      </div>
-      <p v-if="message" class="form-success" role="status">{{ message }}</p>
-      <p v-if="error" class="form-error" role="alert">{{ error }}</p>
-    </div>
+      </template>
+    </SlideDrawer>
 
-    <table class="data-table">
-      <thead>
-        <tr>
-          <th>服务 / 指标对象</th>
-          <th>公式</th>
-          <th>单位</th>
-          <th>阈值线</th>
-          <th></th>
-        </tr>
-      </thead>
-      <tbody>
-        <tr
-          v-for="card in cards"
-          :key="card.id"
-          class="clickable-row"
-          :class="{ 'is-focused': card.id === selectedCardId }"
-          role="link"
-          tabindex="0"
-          :aria-label="`查看卡片 ${card.targetType} ${card.targetName}`"
-          @click="select(card)"
-          @keydown.enter="select(card)"
-        >
-          <td class="strong">
-            <span class="mono muted">{{ card.service }}</span> · {{ card.targetKind }} · {{ card.targetType }} · {{ card.targetName }}
-          </td>
-          <td class="mono">{{ card.formula }}</td>
-          <td class="mono muted">{{ card.unit }}</td>
-          <td class="mono muted">
-            {{ card.thresholdLines.length ? `${card.thresholdLines[0].direction} ${card.thresholdLines[0].value}` : "—" }}
-          </td>
-          <td class="actions">
-            <button class="btn btn-ghost btn-sm" type="button" @click.stop="startEdit(card)">编辑</button>
-            <button class="btn btn-ghost btn-sm" type="button" @click.stop="toAlert(card)">一键创建组织告警</button>
-            <button class="btn btn-ghost btn-sm" type="button" @click.stop="remove(card.id)">删除</button>
-          </td>
-        </tr>
-        <tr v-if="!cards.length">
-          <td colspan="5" class="empty">该大盘还没有卡片</td>
-        </tr>
-      </tbody>
-    </table>
-
-    <ReportChart v-if="selectedCardId" :series="chartSeries" :threshold-lines="selectedThresholds" :caption="chartCaption" />
-
-    <p class="hint">公式变更会让关联的组织告警跟随新公式，并保存为关闭、窗口清零。</p>
+    <ConfirmDialog
+      :open="Boolean(deleteTarget)"
+      title="删除卡片"
+      :message="`确定删除卡片「${deleteTarget?.targetName ?? ''}」吗？`"
+      confirm-text="确认删除"
+      danger
+      @confirm="confirmRemove"
+      @cancel="deleteTarget = null"
+    />
   </section>
 </template>
 
@@ -140,19 +148,31 @@ import { api, ApiError } from "../api";
 import type { CardSeries, Point } from "../api/types";
 import type { Card, Dashboard } from "../mock/model";
 import ReportChart from "../components/ReportChart.vue";
+import PageHeader from "../components/PageHeader.vue";
+import TimeScope from "../components/TimeScope.vue";
+import SlideDrawer from "../components/SlideDrawer.vue";
+import ConfirmDialog from "../components/ConfirmDialog.vue";
+import { useTimeScope } from "../composables/useTimeScope";
+import { useToast } from "../composables/useToast";
 
 const route = useRoute();
 const router = useRouter();
+const scope = useTimeScope();
+const toast = useToast();
 const dashboardId = computed(() => Number(route.params.id));
 
+const range = scope.range;
+const bucketSeconds = scope.bucketSeconds;
 const board = ref<Dashboard | null>(null);
 const cards = ref<Card[]>([]);
 const services = ref<{ name: string; instances: string[] }[]>([]);
-const points = ref<Point[]>([]);
-const selectedCardId = ref<number | null>(null);
+const cardSeriesMap = ref<Record<number, Point[]>>({});
+const drawerOpen = ref(false);
 const editingCardId = ref<number | null>(null);
+const deleteTarget = ref<Card | null>(null);
 const message = ref("");
 const error = ref("");
+const drawerError = ref("");
 
 const draft = ref({
   service: "",
@@ -174,12 +194,6 @@ const serviceOptions = computed(() => {
   return names;
 });
 
-const chartSeries = computed(() => [
-  { name: cards.value.find((c) => c.id === selectedCardId.value)?.formula ?? "卡片", points: points.value },
-]);
-const selectedThresholds = computed(() => cards.value.find((c) => c.id === selectedCardId.value)?.thresholdLines ?? []);
-const chartCaption = computed(() => "缺口表示任一输入缺数；除零显示为不可计算，二者语义不同");
-
 function resetDraft() {
   draft.value = {
     service: services.value[0]?.name ?? "",
@@ -194,10 +208,16 @@ function resetDraft() {
   };
 }
 
+function openCreateDrawer() {
+  editingCardId.value = null;
+  drawerError.value = "";
+  resetDraft();
+  drawerOpen.value = true;
+}
+
 function startEdit(card: Card) {
   editingCardId.value = card.id;
-  message.value = "";
-  error.value = "";
+  drawerError.value = "";
   const firstThreshold = card.thresholdLines?.[0];
   draft.value = {
     service: card.service,
@@ -210,32 +230,58 @@ function startEdit(card: Card) {
     thresholdDirection: firstThreshold?.direction ?? "ABOVE",
     thresholdValue: firstThreshold ? String(firstThreshold.value) : "",
   };
+  drawerOpen.value = true;
 }
 
-function cancelEdit() {
+function closeDrawer() {
+  drawerOpen.value = false;
   editingCardId.value = null;
-  error.value = "";
-  message.value = "";
-  resetDraft();
+  drawerError.value = "";
+}
+
+async function loadAllSeries() {
+  const entries = await Promise.all(
+    cards.value.map(async (card) => {
+      try {
+        const res = await api<CardSeries>(`/cards/${card.id}/series`, {
+          query: { range: range.value },
+        });
+        return [card.id, res.points ?? []] as const;
+      } catch {
+        return [card.id, [] as Point[]] as const;
+      }
+    }),
+  );
+  cardSeriesMap.value = Object.fromEntries(entries);
+}
+
+function onRange(payload: { range: string; bucketSeconds: number }) {
+  scope.setScope(payload);
+  void loadAllSeries();
 }
 
 async function load() {
-  const boards = await api<Dashboard[]>("/dashboards");
+  const [boards, loadedCards, loadedServices] = await Promise.all([
+    api<Dashboard[]>("/dashboards"),
+    api<Card[]>("/cards", { query: { dashboardId: dashboardId.value } }),
+    api<{ name: string; instances: string[] }[]>("/services"),
+  ]);
   board.value = boards.find((b) => b.id === dashboardId.value) ?? null;
-  cards.value = await api<Card[]>("/cards", { query: { dashboardId: dashboardId.value } });
-  services.value = await api<{ name: string; instances: string[] }[]>("/services");
+  cards.value = loadedCards;
+  services.value = loadedServices;
   if (!draft.value.service && services.value.length) {
     draft.value.service = services.value[0].name;
   }
+  await loadAllSeries();
 }
 
 async function save() {
-  error.value = "";
+  drawerError.value = "";
   message.value = "";
   const rawThreshold = String(draft.value.thresholdValue ?? "").trim();
   const parsedThreshold = rawThreshold === "" ? null : Number(rawThreshold);
   if (rawThreshold !== "" && Number.isNaN(parsedThreshold)) {
-    error.value = "阈值线必须为有效数字";
+    drawerError.value = "阈值线必须为有效数字";
     return;
   }
   const thresholdLines = parsedThreshold === null
@@ -256,48 +302,35 @@ async function save() {
   try {
     if (editingCardId.value === null) {
       await api(`/dashboards/${dashboardId.value}/cards`, { method: "POST", body });
-      message.value = "卡片已创建。";
+      toast.success("卡片已创建");
     } else {
-      const updatedId = editingCardId.value;
-      await api(`/cards/${updatedId}`, { method: "POST", body });
-      editingCardId.value = null;
-      message.value = "卡片已更新；若公式或目标变化，关联组织告警已自动关闭。";
-      await reloadCards();
-      const updated = cards.value.find((c) => c.id === updatedId);
-      if (updated && selectedCardId.value === updatedId) {
-        await select(updated);
-      }
-      return;
+      await api(`/cards/${editingCardId.value}`, { method: "POST", body });
+      toast.success("卡片已更新（若公式变化，关联告警已自动关闭）");
     }
-    await reloadCards();
+    closeDrawer();
+    cards.value = await api<Card[]>("/cards", { query: { dashboardId: dashboardId.value } });
+    await loadAllSeries();
   } catch (e) {
-    // 单位不兼容等错误在此展示（后端校验）
-    error.value = e instanceof ApiError ? e.message : "保存失败";
+    drawerError.value = e instanceof ApiError ? e.message : "保存失败";
   }
 }
 
-async function reloadCards() {
-  cards.value = await api<Card[]>("/cards", { query: { dashboardId: dashboardId.value } });
-}
-
-async function select(card: Card) {
-  selectedCardId.value = card.id;
-  const response = await api<CardSeries>(`/cards/${card.id}/series`, {
-    query: { range: card.timeRange },
-  });
-  points.value = response.points ?? [];
-}
-
-async function remove(cardId: number) {
-  await api(`/cards/${cardId}`, { method: "DELETE" });
-  cards.value = cards.value.filter((c) => c.id !== cardId);
-  if (selectedCardId.value === cardId) selectedCardId.value = null;
-  if (editingCardId.value === cardId) cancelEdit();
+async function confirmRemove() {
+  if (!deleteTarget.value) return;
+  const targetId = deleteTarget.value.id;
+  deleteTarget.value = null;
+  try {
+    await api(`/cards/${targetId}`, { method: "DELETE" });
+    cards.value = cards.value.filter((c) => c.id !== targetId);
+    toast.success("卡片已删除");
+  } catch (e) {
+    error.value = e instanceof ApiError ? e.message : "删除失败";
+  }
 }
 
 async function toAlert(card: Card) {
   await router.push({
-    path: "/alerts",
+    path: "/alerts/new",
     query: {
       cardId: String(card.id),
       orgId: String(board.value?.orgId ?? ""),

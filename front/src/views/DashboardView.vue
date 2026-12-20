@@ -1,68 +1,121 @@
 <template>
   <section class="workspace-panel">
-    <header class="panel-head">
-      <h2>组织大盘</h2>
+    <PageHeader title="组织大盘" breadcrumb="Dashboards">
       <span class="status">仅展示我有成员资格的叶子组织</span>
-    </header>
-
-    <p class="hint">
-      大盘只挂在<strong>叶子组织</strong>上；非成员看不到入口，管理员也没有权限旁路。
-    </p>
+    </PageHeader>
 
     <div v-if="!leafOrgs.length" class="empty-state">
       我没有可访问的叶子组织大盘。请联系管理员将账号加入某个叶子组织（或其祖先组织）。
     </div>
 
     <template v-else>
-      <div class="dashboard-toolbar">
-        <label class="field-label" for="leaf">叶子组织</label>
-        <select id="leaf" v-model.number="orgId" class="select-field">
-          <option v-for="org in leafOrgs" :key="org.id" :value="org.id">{{ org.name }}</option>
-        </select>
-        <input v-model="newName" class="field" placeholder="新大盘名称" />
-        <button class="btn btn-primary" type="button" @click="create">创建大盘</button>
+      <div class="table-toolbar">
+        <div class="table-toolbar-group">
+          <label class="field-label" for="leaf" style="margin: 0">叶子组织</label>
+          <select id="leaf" v-model.number="orgId" class="select-field" style="min-width: 180px">
+            <option v-for="org in leafOrgs" :key="org.id" :value="org.id">{{ org.name }}</option>
+          </select>
+          <input v-model="newName" class="field" placeholder="新大盘名称" />
+          <button class="btn btn-primary" type="button" @click="create">创建大盘</button>
+        </div>
+        <span class="muted small mono">大盘仅挂载于叶子组织</span>
       </div>
 
       <p v-if="error" class="form-error" role="alert">{{ error }}</p>
 
-      <table class="data-table">
-        <thead>
-          <tr>
-            <th>大盘</th>
-            <th class="num">卡片数</th>
-            <th></th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr v-for="board in boards" :key="board.id">
-            <td class="strong">{{ board.name }}</td>
-            <td class="num">{{ countOf(board.id) }}</td>
-            <td class="actions">
-              <router-link class="btn btn-ghost btn-sm" :to="`/dashboards/${board.id}`">编辑卡片</router-link>
-              <button class="btn btn-ghost btn-sm" type="button" @click="rename(board)">重命名</button>
-              <button class="btn btn-ghost btn-sm" type="button" @click="remove(board.id)">删除</button>
-            </td>
-          </tr>
-          <tr v-if="!boards.length">
-            <td colspan="3" class="empty">该叶子还没有大盘</td>
-          </tr>
-        </tbody>
-      </table>
+      <div class="table-frame">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>大盘名称</th>
+              <th class="num" style="width: 120px">卡片数</th>
+              <th style="width: 260px; text-align: right">操作</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr v-for="board in pagedBoards" :key="board.id">
+              <td class="strong">
+                <router-link :to="`/dashboards/${board.id}`" style="text-decoration: none">{{ board.name }}</router-link>
+              </td>
+              <td class="num">{{ countOf(board.id) }}</td>
+              <td class="actions">
+                <router-link class="btn btn-ghost btn-sm" :to="`/dashboards/${board.id}`">打开大盘</router-link>
+                <button class="btn btn-ghost btn-sm" type="button" @click="openRename(board)">重命名</button>
+                <button class="btn btn-ghost btn-sm" type="button" @click="openDelete(board)">删除</button>
+              </td>
+            </tr>
+            <tr v-if="!pagedBoards.length">
+              <td colspan="3" class="empty">该叶子还没有大盘</td>
+            </tr>
+          </tbody>
+        </table>
+
+        <PaginationBar
+          :total="boards.length"
+          :page="page"
+          :page-size="pageSize"
+          unit="个大盘"
+          @update:page="page = $event"
+          @update:page-size="pageSize = $event"
+        />
+      </div>
     </template>
+
+    <ConfirmDialog
+      :open="Boolean(renameTarget)"
+      title="重命名大盘"
+      mode="prompt"
+      input-label="新大盘名称"
+      :initial-value="renameTarget?.name ?? ''"
+      confirm-text="保存"
+      :busy="dialogBusy"
+      :error="dialogError"
+      @confirm="submitRename"
+      @cancel="renameTarget = null"
+    />
+
+    <ConfirmDialog
+      :open="Boolean(deleteTarget)"
+      title="删除大盘"
+      :message="`确定删除大盘「${deleteTarget?.name ?? ''}」及其全部卡片吗？该操作不可撤销。`"
+      confirm-text="确认删除"
+      danger
+      :busy="dialogBusy"
+      :error="dialogError"
+      @confirm="submitDelete"
+      @cancel="deleteTarget = null"
+    />
   </section>
 </template>
 
 <script setup lang="ts">
-import { onMounted, ref, watch } from "vue";
+import { computed, onMounted, ref, watch } from "vue";
 import { api, ApiError } from "../api";
 import type { Card, Dashboard, OrgNode } from "../mock/model";
+import PageHeader from "../components/PageHeader.vue";
+import PaginationBar from "../components/PaginationBar.vue";
+import ConfirmDialog from "../components/ConfirmDialog.vue";
+import { useToast } from "../composables/useToast";
 
+const toast = useToast();
 const boards = ref<Dashboard[]>([]);
 const leafOrgs = ref<OrgNode[]>([]);
 const cardCounts = ref<Record<number, number>>({});
 const orgId = ref<number | null>(null);
 const newName = ref("");
 const error = ref("");
+const page = ref(1);
+const pageSize = ref(10);
+
+const renameTarget = ref<Dashboard | null>(null);
+const deleteTarget = ref<Dashboard | null>(null);
+const dialogBusy = ref(false);
+const dialogError = ref("");
+
+const pagedBoards = computed(() => {
+  const start = (page.value - 1) * pageSize.value;
+  return boards.value.slice(start, start + pageSize.value);
+});
 
 function countOf(dashboardId: number): number {
   return cardCounts.value[dashboardId] ?? 0;
@@ -76,6 +129,7 @@ async function loadBoards() {
   }
   const loaded = await api<Dashboard[]>("/dashboards", { query: { orgId: orgId.value } });
   boards.value = loaded;
+  page.value = 1;
   const pairs = await Promise.all(
     loaded.map(async (board) => {
       const list = await api<Card[]>("/cards", { query: { dashboardId: board.id } });
@@ -108,31 +162,55 @@ async function create() {
   try {
     await api("/dashboards", { method: "POST", body: { orgId: orgId.value, name: newName.value.trim() } });
     newName.value = "";
+    toast.success("大盘已创建");
     await loadBoards();
   } catch (e) {
     error.value = e instanceof ApiError ? e.message : "创建失败";
   }
 }
 
-async function rename(board: Dashboard) {
-  error.value = "";
-  const next = window.prompt("请输入新的大盘名称", board.name);
-  if (!next || !next.trim() || next.trim() === board.name) return;
+function openRename(board: Dashboard) {
+  dialogError.value = "";
+  renameTarget.value = board;
+}
+
+async function submitRename(nextName: string) {
+  if (!renameTarget.value || nextName === renameTarget.value.name) {
+    renameTarget.value = null;
+    return;
+  }
+  dialogBusy.value = true;
+  dialogError.value = "";
   try {
-    await api(`/dashboards/${board.id}/rename`, { method: "POST", body: { name: next.trim() } });
+    await api(`/dashboards/${renameTarget.value.id}/rename`, { method: "POST", body: { name: nextName } });
+    renameTarget.value = null;
+    toast.success("已重命名大盘");
     await loadBoards();
   } catch (e) {
-    error.value = e instanceof ApiError ? e.message : "重命名失败";
+    dialogError.value = e instanceof ApiError ? e.message : "重命名失败";
+  } finally {
+    dialogBusy.value = false;
   }
 }
 
-async function remove(id: number) {
-  error.value = "";
+function openDelete(board: Dashboard) {
+  dialogError.value = "";
+  deleteTarget.value = board;
+}
+
+async function submitDelete() {
+  if (!deleteTarget.value) return;
+  dialogBusy.value = true;
+  dialogError.value = "";
   try {
-    await api(`/dashboards/${id}`, { method: "DELETE" });
+    await api(`/dashboards/${deleteTarget.value.id}`, { method: "DELETE" });
+    deleteTarget.value = null;
+    toast.success("已删除大盘");
     await loadBoards();
   } catch (e) {
-    error.value = e instanceof ApiError ? e.message : "删除失败";
+    dialogError.value = e instanceof ApiError ? e.message : "删除失败";
+  } finally {
+    dialogBusy.value = false;
   }
 }
 

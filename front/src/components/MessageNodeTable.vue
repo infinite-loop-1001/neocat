@@ -19,10 +19,15 @@
               'is-root': row.depth === 0,
               'is-service-hop': crossService && row.isServiceHop,
               'is-placeholder': row.isPlaceholder,
-              'is-focused': Boolean(focusMessageId && row.node.treeRoot && row.node.messageId === focusMessageId),
+              'is-focused': Boolean(
+                (selectedRowKey && row.rowKey === selectedRowKey)
+                || (focusMessageId && row.node.treeRoot && row.node.messageId === focusMessageId)
+              ),
+              'clickable-row': selectable,
             },
           ]"
           :data-depth="row.depth"
+          @click="selectable ? $emit('select', row) : undefined"
         >
           <td
             class="trace-node-cell"
@@ -48,7 +53,7 @@
                 class="trace-node-glyph is-parent is-toggle"
                 type="button"
                 :aria-label="row.collapsed ? '展开子节点' : '折叠子节点'"
-                @click="$emit('toggle', row.rowKey)"
+                @click.stop="$emit('toggle', row.rowKey)"
               >
                 {{ row.collapsed ? "+" : "−" }}
               </button>
@@ -97,14 +102,13 @@
           </td>
 
           <td>
-            <div class="trace-bar-track" :title="barTitle(row)">
+            <span
+              v-if="row.node.kind === 'EVENT' && (!row.node.durationMs || row.node.durationMs <= 0)"
+              class="trace-zero-dash"
+            >—</span>
+            <div v-else class="trace-bar-track" :title="barTitle(row)">
               <span
-                v-if="row.node.kind === 'EVENT'"
-                class="trace-event-dot"
-                :style="{ left: `${row.leftPct}%` }"
-              />
-              <span
-                v-else-if="row.isPlaceholder"
+                v-if="row.isPlaceholder"
                 class="trace-placeholder-mark"
                 :style="{ left: `${row.leftPct}%` }"
               />
@@ -156,17 +160,22 @@ const props = withDefaults(
     slowThresholds?: SlowThresholds;
     crossService?: boolean;
     focusMessageId?: string | null;
+    selectable?: boolean;
+    selectedRowKey?: string | null;
   }>(),
   {
     rootDurationMs: 0,
     crossService: false,
     focusMessageId: null,
+    selectable: false,
+    selectedRowKey: null,
   },
 );
 
 defineEmits<{
   toggle: [rowKey: string];
   openMessageTree: [messageId: string];
+  select: [row: TreeTableRow];
 }>();
 
 const effectiveRootMs = computed(() => {

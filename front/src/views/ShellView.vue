@@ -19,6 +19,7 @@
           <span class="service-picker-label">服务</span>
           <span class="service-picker-value mono">{{ service || "选择服务" }}</span>
           <span v-if="activeService" class="service-picker-count mono">{{ activeService.instances.length }}</span>
+          <span class="service-picker-kbd" aria-hidden="true">⌘K</span>
           <svg
             class="service-picker-chevron"
             viewBox="0 0 16 16"
@@ -100,11 +101,12 @@
       <div class="masthead-actions">
         <span v-if="timezone" class="context-tz">TZ {{ timezone }}</span>
         <div v-if="isAdmin" ref="adminPopRef" class="admin-pop">
-          <button class="icon-button" type="button" aria-label="管理" title="系统管理" @click="adminOpen = !adminOpen">
-            <svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true">
+          <button class="admin-trigger" type="button" aria-label="管理" title="系统管理" @click="adminOpen = !adminOpen">
+            <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true">
               <circle cx="8" cy="8" r="2.4" />
               <path d="M8 1.6v1.6M8 12.8v1.6M1.6 8h1.6M12.8 8h1.6M3.5 3.5l1.1 1.1M11.4 11.4l1.1 1.1M12.5 3.5l-1.1 1.1M4.6 11.4l-1.1 1.1" />
             </svg>
+            <span>Admin</span>
           </button>
           <div v-if="adminOpen" class="admin-menu" @click="adminOpen = false">
             <router-link to="/admin/users">账号管理</router-link>
@@ -124,7 +126,10 @@
 
     <div class="page">
       <aside class="side-rail" aria-label="系统与监控域导航">
-        <p class="side-title">MONITOR DOMAIN</p>
+        <div class="side-title-row">
+          <p class="side-title">MONITOR DOMAIN</p>
+          <span v-if="service" class="side-service-badge">{{ service }}</span>
+        </div>
         <div class="rail-list">
           <router-link
             v-for="domain in domains"
@@ -198,6 +203,7 @@
         <router-view />
       </main>
     </div>
+    <ToastHost />
   </div>
 </template>
 
@@ -206,6 +212,7 @@ import { computed, nextTick, onMounted, onUnmounted, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { api } from "../api";
 import { filterServicesFuzzy } from "../domain/service-search";
+import ToastHost from "../components/ToastHost.vue";
 
 interface ServiceRow {
   name: string;
@@ -323,25 +330,41 @@ function handleDocumentClick(event: MouseEvent) {
   }
 }
 
-async function load() {
+const shellLoaded = ref(false);
+
+async function load(force = false) {
+  if (!force && shellLoaded.value) return;
   try {
     const account = await api<{ userAccount: string; role: string }>("/me");
     me.value = account.userAccount;
     role.value = account.role;
   } catch {
+    shellLoaded.value = false;
     // 会话失效时记住当前页，登录后回到原处而不是落回首页
     await router.push({ path: "/login", query: { redirect: route.fullPath } });
     return;
   }
-  services.value = await api<ServiceRow[]>("/services");
-  const profile = await api<{ timezone: string }>("/platform");
+  const [svcList, profile] = await Promise.all([
+    api<ServiceRow[]>("/services"),
+    api<{ timezone: string }>("/platform"),
+  ]);
+  services.value = svcList;
   timezone.value = profile.timezone;
+  shellLoaded.value = true;
+}
+
+function handleGlobalKeydown(event: KeyboardEvent) {
+  if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
+    event.preventDefault();
+    void toggleServiceMenu();
+  }
 }
 
 async function logout() {
   try {
     await api("/logout", { method: "POST" });
   } finally {
+    shellLoaded.value = false;
     await router.push("/login");
   }
 }
@@ -351,20 +374,22 @@ watch(q, () => {
 });
 
 onMounted(() => {
-  void load();
+  void load(true);
   if (typeof document !== "undefined") {
     document.addEventListener("mousedown", handleDocumentClick);
+    document.addEventListener("keydown", handleGlobalKeydown);
   }
 });
 
 onUnmounted(() => {
   if (typeof document !== "undefined") {
     document.removeEventListener("mousedown", handleDocumentClick);
+    document.removeEventListener("keydown", handleGlobalKeydown);
   }
 });
 
 watch(() => route.path, () => {
   closeServiceMenu();
-  void load();
+  adminOpen.value = false;
 });
 </script>

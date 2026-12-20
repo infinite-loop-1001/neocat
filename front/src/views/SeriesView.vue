@@ -1,62 +1,67 @@
 <template>
   <section class="workspace-panel service-report-panel">
-    <header class="panel-head">
-      <h2>{{ title }}</h2>
+    <PageHeader :title="title" :breadcrumb="`${service} / ${displayType} / ${name}`">
+      <MachinePicker v-model="selectedInstances" :machines="machines" align="right" />
       <router-link class="btn btn-ghost" :to="backTo">← 返回 {{ backLabel }}</router-link>
-    </header>
-
-    <div class="series-meta">
-      <span class="mono">{{ service }} · {{ displayType }} · {{ name }}</span>
-    </div>
+    </PageHeader>
 
     <div class="series-layout">
       <div class="series-main">
         <ReportChart :series="chartSeries" :caption="caption" />
 
-        <MachinePicker v-model="selectedInstances" :machines="machines" />
-
         <section class="samples">
-          <header class="panel-head">
+          <header class="panel-head" style="padding-bottom: var(--space-2); border-bottom-width: 1px">
             <h3>调用取样</h3>
             <span class="status">最近 {{ samples.length }} 条 · 按事件时间倒序</span>
           </header>
-          <table class="data-table">
-            <thead>
-              <tr>
-                <th>事件时间</th>
-                <th>摘要</th>
-                <th class="num">耗时</th>
-                <th>状态</th>
-                <th></th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr v-for="sample in samples" :key="sample.messageId">
-                <td class="mono">{{ formatTime(sample.timestamp) }}</td>
-                <td>{{ sample.summary }}</td>
-                <td class="num">{{ sample.durationMs }} ms</td>
-                <td>
-                  <span class="status" :class="sample.status === '0' ? 'success' : 'danger'">
-                    {{ sample.status === "0" ? "成功" : "失败" }}
-                  </span>
-                </td>
-                <td>
-                  <button
-                    v-if="sample.traceAvailable"
-                    class="btn btn-ghost btn-sm"
-                    type="button"
-                    @click="openMessageTree(sample.messageId)"
-                  >
-                    查看消息树
-                  </button>
-                  <span v-else class="status warn">原始树已过期</span>
-                </td>
-              </tr>
-              <tr v-if="!samples.length">
-                <td colspan="5" class="empty">当前范围内没有取样</td>
-              </tr>
-            </tbody>
-          </table>
+          <div class="table-frame">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th style="width: 170px">事件时间</th>
+                  <th>摘要</th>
+                  <th class="num" style="width: 110px">耗时</th>
+                  <th style="width: 96px">状态</th>
+                  <th style="width: 120px; text-align: right"></th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr v-for="sample in pagedSamples" :key="sample.messageId">
+                  <td class="mono">{{ formatTime(sample.timestamp) }}</td>
+                  <td class="mono">{{ sample.summary }}</td>
+                  <td class="num">{{ sample.durationMs }} ms</td>
+                  <td>
+                    <span class="status" :class="sample.status === '0' ? 'success' : 'danger'">
+                      {{ sample.status === "0" ? "成功" : "失败" }}
+                    </span>
+                  </td>
+                  <td class="actions">
+                    <button
+                      v-if="sample.traceAvailable"
+                      class="btn btn-ghost btn-sm"
+                      type="button"
+                      @click="openMessageTree(sample.messageId)"
+                    >
+                      查看消息树
+                    </button>
+                    <span v-else class="status warn">原始树已过期</span>
+                  </td>
+                </tr>
+                <tr v-if="!pagedSamples.length">
+                  <td colspan="5" class="empty">当前范围内没有取样</td>
+                </tr>
+              </tbody>
+            </table>
+
+            <PaginationBar
+              :total="samples.length"
+              :page="samplePage"
+              :page-size="samplePageSize"
+              :page-sizes="[10, 20, 30]"
+              @update:page="samplePage = $event"
+              @update:page-size="samplePageSize = $event"
+            />
+          </div>
         </section>
       </div>
 
@@ -81,7 +86,7 @@
         </div>
 
         <div>
-          <TimeScope :bucket-seconds="bucketSeconds" @change="onRange" />
+          <TimeScope :initial-range="range" :bucket-seconds="bucketSeconds" @change="onRange" />
         </div>
 
         <div>
@@ -119,9 +124,10 @@ import { problemLabel, problemSupportsDuration } from "../api/problem";
 import ReportChart from "../components/ReportChart.vue";
 import MachinePicker, { type MachineOption } from "../components/MachinePicker.vue";
 import TimeScope from "../components/TimeScope.vue";
+import PageHeader from "../components/PageHeader.vue";
+import PaginationBar from "../components/PaginationBar.vue";
 import { currentHourScope } from "../api/time-range";
 
-/** 复用同一个趋势页：三条报表链路的差异全部由 kind + type 决定。 */
 type SeriesKind = "TRANSACTION" | "EVENT" | "PROBLEM";
 
 const props = defineProps<{ kind: SeriesKind }>();
@@ -147,7 +153,6 @@ const service = computed(() => route.params.service as string);
 const type = computed(() => route.params.type as string);
 const name = computed(() => route.params.name as string);
 const segment = computed(() => (props.kind === "TRANSACTION" ? "transaction" : props.kind === "EVENT" ? "event" : "problem"));
-/** 慢类支持耗时与分位，异常不支持（PRD 03 §9）。 */
 const showsDuration = computed(() => props.kind === "TRANSACTION" || (props.kind === "PROBLEM" && problemSupportsDuration(type.value)));
 const title = computed(() =>
   props.kind === "TRANSACTION" ? "Transaction" : props.kind === "EVENT" ? "Event" : "Problem"
@@ -167,16 +172,16 @@ const bucketSeconds = ref(600);
 const points = ref<Point[]>([]);
 const comparisons = ref<ComparisonSeries[]>([]);
 const samples = ref<Sample[]>([]);
+const samplePage = ref(1);
+const samplePageSize = ref(10);
 const selectedInstances = ref<string[]>([]);
 const machines = ref<MachineOption[]>([]);
 
-/**
- * 环比基准（PRD 03 §6）。
- *
- * `value` 与后端 `mom` 参数一致；全部不勾选表示不对比。
- * 语义是「同一时刻整体前移 N 天」，不是「上一个自然周期」——
- * 月环比是 30 天前同时段，不是上一个自然月。
- */
+const pagedSamples = computed(() => {
+  const start = (samplePage.value - 1) * samplePageSize.value;
+  return samples.value.slice(start, start + samplePageSize.value);
+});
+
 const MOM_OPTIONS = [
   { value: "DAY", label: "日环比", title: "1 天前同时段（整日偏移、桶序号对齐）" },
   { value: "WEEK", label: "周环比", title: "7 天前同时段" },
@@ -187,7 +192,6 @@ function toggleMom(value: MomKind) {
   const next = selectedMom.value.includes(value)
     ? selectedMom.value.filter((kind) => kind !== value)
     : [...selectedMom.value, value];
-  // 固定日、周、月顺序，不依赖勾选先后。
   selectedMom.value = MOM_OPTIONS.map((option) => option.value).filter((kind) => next.includes(kind));
   return load();
 }
@@ -196,11 +200,10 @@ const caption = computed(() =>
   selectedMom.value.length
     ? "与同时段环比（按整日偏移、桶序号对齐）"
     : stat.value === "HITS"
-      ? "默认显示桶内 Hits 总次数（不是 count/min，也不是 QPS）"
+      ? "默认显示桶内 Hits 总次数"
       : undefined
 );
 
-/** Event 请求分位时前端直接隐藏选项，双重保证不越界。 */
 const chartSeries = computed(() => comparisonChartSeries(
   stat.value,
   points.value,
@@ -215,6 +218,7 @@ function formatTime(ms: number): string {
 function onRange(payload: { range: string; bucketSeconds: number }) {
   range.value = payload.range;
   bucketSeconds.value = payload.bucketSeconds;
+  samplePage.value = 1;
   void load();
 }
 
@@ -222,7 +226,6 @@ let loadVersion = 0;
 
 async function load() {
   const version = ++loadVersion;
-  // 所有环比请求共享参数快照，快速改筛选时旧批次不能覆盖新批次。
   const query = {
     service: service.value,
     kind: props.kind,
@@ -257,9 +260,9 @@ async function load() {
   bucketSeconds.value = responses[0].bucketSeconds;
   machines.value = nextMachines;
   samples.value = nextSamples;
+  samplePage.value = 1;
 }
 
-/** 服务实例接口只返回实例名，不包含每台机器的统计数值。 */
 async function loadMachines(serviceName: string): Promise<MachineOption[]> {
   const instances = await api<string[]>("/services/" + serviceName + "/instances");
   return instances.map((instance) => ({ instance }));

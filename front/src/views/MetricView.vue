@@ -1,10 +1,13 @@
 <template>
   <section class="workspace-panel metric-panel">
     <header class="panel-head">
-      <h2>{{ metric || 'Metric' }}</h2>
+      <div class="panel-title-group">
+        <h2>{{ metric || 'Metric' }}</h2>
+        <span class="panel-breadcrumb">{{ service }} / Metric{{ metric ? ` / ${metric}` : '' }}</span>
+      </div>
       <div class="panel-head-tools">
-        <router-link v-if="metric" :to="overviewTo">返回 Metric</router-link>
         <TimeScope :key="`${service}:${metric}:${range}`" :initial-range="range" @change="onRange" />
+        <router-link v-if="metric" class="btn btn-ghost" :to="overviewTo">← 返回 Metric</router-link>
       </div>
     </header>
 
@@ -13,7 +16,20 @@
         <div class="metric-filter-head">
           <strong>标签筛选</strong>
           <span class="muted small">同标签多值 OR，不同标签 AND</span>
-          <button type="button" class="button" :disabled="!hasFilters" @click="clearFilters">清空标签</button>
+          <button type="button" class="btn btn-ghost btn-sm" style="margin-left: auto" :disabled="!hasFilters" @click="clearFilters">清空标签</button>
+        </div>
+        <div v-if="hasFilters" class="metric-chip-bar" aria-label="已选标签条件">
+          <template v-for="(vals, key) in filters" :key="key">
+            <span v-for="val in vals" :key="`${key}=${val}`" class="trace-tag-chip">
+              <span>{{ key }}={{ val }}</span>
+              <button
+                class="trace-tag-chip-remove"
+                type="button"
+                :aria-label="`移除 ${key}=${val}`"
+                @click="toggleLabel(String(key), val)"
+              >×</button>
+            </span>
+          </template>
         </div>
         <label class="metric-search">
           <span class="field-label">搜索标签</span>
@@ -33,7 +49,7 @@
         <p class="metric-selection">当前曲线：<strong>{{ selectionCaption }}</strong><span class="muted"> · count（上报次数）</span></p>
       </section>
       <p v-if="loading" role="status" class="empty">加载中…</p>
-      <div v-else-if="error" role="alert" class="metric-error">{{ error }} <button type="button" class="button" @click="load">重试</button></div>
+      <div v-else-if="error" role="alert" class="metric-error">{{ error }} <button type="button" class="btn btn-ghost btn-sm" @click="load">重试</button></div>
       <template v-else>
         <ReportChart :series="chartSeries" :axis-times="axisTimes" :caption="`${selectionCaption} · count（上报次数）`" />
         <p v-if="!hasValue || hasMergedOther" class="chart-note" role="status">{{ emptyMessage }}</p>
@@ -42,7 +58,7 @@
 
     <template v-else>
       <p v-if="loading" role="status" class="empty">加载中…</p>
-      <div v-else-if="error" role="alert" class="metric-error">{{ error }} <button type="button" class="button" @click="load">重试</button></div>
+      <div v-else-if="error" role="alert" class="metric-error">{{ error }} <button type="button" class="btn btn-ghost btn-sm" @click="load">重试</button></div>
       <p v-else-if="!cards.length" class="empty">当前时间范围没有 Metric</p>
       <div v-else class="mini-chart-grid metric-chart-grid">
         <div v-for="card in cards" :key="card.name" class="metric-card">
@@ -50,7 +66,7 @@
             :detail-to="detailTo(card.name)" legend-label="总量图例"
             :show-empty-chart="!card.error" :axis-times="axisTimes"
             :empty-text="card.error || '当前范围没有 count 数据'" />
-          <button v-if="card.error" type="button" class="button" @click="load">重试加载</button>
+          <button v-if="card.error" type="button" class="btn btn-ghost btn-sm" @click="load">重试加载</button>
         </div>
       </div>
     </template>

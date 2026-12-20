@@ -57,19 +57,19 @@ const option = computed(() => ({
   grid: { left: 56, right: 24, top: props.thresholdLines?.length || props.series.length > 1 ? 40 : 24, bottom: 44 },
   tooltip: {
     trigger: "axis",
-    backgroundColor: "#ffffff",
-    borderColor: "#181a1f",
+    backgroundColor: "#eff2f6",
+    borderColor: "#1d222b",
     borderWidth: 1,
     padding: [8, 10],
     extraCssText: "box-shadow: none; border-radius: 2px;",
     textStyle: {
-      color: "#111317",
+      color: "#161a22",
       fontFamily: "IBM Plex Mono, SF Mono, Menlo, monospace",
       fontSize: 12,
     },
     axisPointer: {
       type: "line",
-      lineStyle: { color: "#9198a3", type: "solid", width: 1 },
+      lineStyle: { color: "#858e9e", type: "solid", width: 1 },
     },
     formatter: (params: { seriesName: string; dataIndex: number }[]) => {
       if (!params.length) return "";
@@ -95,26 +95,26 @@ const option = computed(() => ({
         left: 56,
         right: 24,
         itemGap: 14,
-        textStyle: { fontSize: 11, color: "#3c424d", fontFamily: "IBM Plex Mono, monospace" },
+        textStyle: { fontSize: 11, color: "#3b4250", fontFamily: "IBM Plex Mono, monospace" },
       }
     : undefined,
   xAxis: {
     type: "category",
     data: (props.series[0]?.points.length
       ? props.series[0].points.map((p) => p.bucketStart) : props.axisTimes ?? []).map(formatTime),
-    axisLine: { lineStyle: { color: "#c8cdd5" } },
-    axisTick: { lineStyle: { color: "#c8cdd5" } },
-    axisLabel: { fontSize: 11, color: "#666e7a", fontFamily: "IBM Plex Mono, monospace", hideOverlap: true },
+    axisLine: { lineStyle: { color: "#b8c0cc" } },
+    axisTick: { lineStyle: { color: "#b8c0cc" } },
+    axisLabel: { fontSize: 11, color: "#5c6575", fontFamily: "IBM Plex Mono, monospace", hideOverlap: true },
   },
   yAxis: {
     type: "value",
     scale: true,
-    axisLine: { show: false },
-    axisTick: { show: false },
-    splitLine: { lineStyle: { color: "#eceef2", type: "solid" } },
-    axisLabel: { fontSize: 11, color: "#666e7a", fontFamily: "IBM Plex Mono, monospace" },
+    axisLine: { show: true, lineStyle: { color: "#b8c0cc" } },
+    axisTick: { show: true, lineStyle: { color: "#b8c0cc" } },
+    splitLine: { lineStyle: { color: "#d5dce6", type: "solid" } },
+    axisLabel: { fontSize: 11, color: "#5c6575", fontFamily: "IBM Plex Mono, monospace" },
     ...(props.axisTimes && !props.series.some((s) => s.points.some((p) => toChartValue(p) !== null))
-      ? { min: 0, max: 1, interval: 0.25, axisLine: { show: true, lineStyle: { color: "#c8cdd5" } } } : {}),
+      ? { min: 0, max: 1, interval: 0.25, axisLine: { show: true, lineStyle: { color: "#b8c0cc" } } } : {}),
   },
   series: props.series.map((s) => ({
     name: s.name,
@@ -131,8 +131,8 @@ const option = computed(() => ({
       ? {
           silent: true,
           symbol: "none",
-          lineStyle: { color: "#c92a2a", type: "dashed", width: 1.5 },
-          label: { color: "#c92a2a", fontFamily: "IBM Plex Mono, monospace", fontSize: 11 },
+          lineStyle: { color: "#b91c1c", type: "dashed", width: 1.5 },
+          label: { color: "#b91c1c", fontFamily: "IBM Plex Mono, monospace", fontSize: 11 },
           data: props.thresholdLines.map((line) => ({ yAxis: line.value, name: line.direction })),
         }
       : undefined,

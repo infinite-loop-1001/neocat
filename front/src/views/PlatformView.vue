@@ -1,8 +1,11 @@
 <template>
   <section class="workspace-panel">
     <header class="panel-head">
-      <h2>平台配置</h2>
-      <span class="status">慢阈值只影响后续分析，不回算历史</span>
+      <div class="panel-title-group">
+        <h2>平台配置</h2>
+        <span class="panel-breadcrumb">Admin / Platform</span>
+      </div>
+      <span class="status">慢阈值仅影响后续分析</span>
     </header>
 
     <div class="platform-grid">
@@ -76,7 +79,7 @@
                 <strong>飞书（群机器人）</strong>
               </label>
               <div class="channel-card-tools">
-                <span class="channel-badge" :class="configs.feishu.configured ? 'is-ready' : ''">
+                <span class="status" :class="configs.feishu.configured ? 'success' : ''">
                   {{ configs.feishu.configured ? "已配置" : "未配置" }}
                 </span>
                 <button
@@ -123,7 +126,7 @@
                 <strong>钉钉（群机器人）</strong>
               </label>
               <div class="channel-card-tools">
-                <span class="channel-badge" :class="configs.dingtalk.configured ? 'is-ready' : ''">
+                <span class="status" :class="configs.dingtalk.configured ? 'success' : ''">
                   {{ configs.dingtalk.configured ? "已配置" : "未配置" }}
                 </span>
                 <button
@@ -170,7 +173,7 @@
                 <strong>Telegram（Bot）</strong>
               </label>
               <div class="channel-card-tools">
-                <span class="channel-badge" :class="configs.telegram.configured ? 'is-ready' : ''">
+                <span class="status" :class="configs.telegram.configured ? 'success' : ''">
                   {{ configs.telegram.configured ? "已配置" : "未配置" }}
                 </span>
                 <button
@@ -226,7 +229,7 @@
                 <strong>邮件（SMTP）</strong>
               </label>
               <div class="channel-card-tools">
-                <span class="channel-badge" :class="configs.email.configured ? 'is-ready' : ''">
+                <span class="status" :class="configs.email.configured ? 'success' : ''">
                   {{ configs.email.configured ? "已配置" : "未配置" }}
                 </span>
                 <button

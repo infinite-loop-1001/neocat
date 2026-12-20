@@ -1,8 +1,15 @@
 <template>
   <section class="workspace-panel">
     <header class="panel-head">
-      <h2>组织树</h2>
-      <span class="status">只有叶子组织可以挂载大盘</span>
+      <div class="panel-title-group">
+        <h2>组织树</h2>
+        <span class="panel-breadcrumb">Admin / Organizations</span>
+      </div>
+      <div class="panel-head-tools">
+        <button class="btn btn-ghost btn-sm" type="button" @click="expandAllNodes">全部展开</button>
+        <button class="btn btn-ghost btn-sm" type="button" @click="collapseAllNodes">全部收起</button>
+        <span class="status">只有叶子组织可以挂载大盘</span>
+      </div>
     </header>
 
     <div class="admin-toolbar">
@@ -44,7 +51,9 @@
                 title="操作"
                 @click="toggleMenu(row.node.id)"
               >
-                ＋
+                <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true">
+                  <path d="M8 3v10M3 8h10" />
+                </svg>
               </button>
               <span v-if="menuFor === row.node.id" class="node-menu-panel">
                 <button type="button" @click="openChildDialog(row.node.id)">新增子节点</button>
@@ -59,7 +68,9 @@
               title="删除"
               @click="openDeleteDialog(row.node.id)"
             >
-              －
+              <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true">
+                <path d="M3.5 8h9" />
+              </svg>
             </button>
           </span>
         </div>
@@ -284,6 +295,16 @@ function isOpen(orgId: number): boolean {
 
 function toggle(orgId: number) {
   expanded.value[orgId] = !isOpen(orgId);
+}
+
+function expandAllNodes() {
+  const next: Record<number, boolean> = {};
+  for (const org of orgs.value) next[org.id] = true;
+  expanded.value = next;
+}
+
+function collapseAllNodes() {
+  expanded.value = {};
 }
 
 function toggleMenu(orgId: number) {

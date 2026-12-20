@@ -176,19 +176,19 @@ const option = computed(() => ({
   tooltip: {
     trigger: "axis",
     confine: true,
-    backgroundColor: "#ffffff",
-    borderColor: "#181a1f",
+    backgroundColor: "#eff2f6",
+    borderColor: "#1d222b",
     borderWidth: 1,
     padding: [6, 8],
     extraCssText: "box-shadow: none; border-radius: 2px;",
     textStyle: {
-      color: "#111317",
+      color: "#161a22",
       fontFamily: "IBM Plex Mono, SF Mono, Menlo, monospace",
       fontSize: 11,
     },
     axisPointer: {
       type: "line",
-      lineStyle: { color: "#9198a3", type: "dashed", width: 1 },
+      lineStyle: { color: "#858e9e", type: "dashed", width: 1 },
     },
     formatter: (params: { seriesName: string; dataIndex: number }[]) =>
       params
@@ -205,19 +205,19 @@ const option = computed(() => ({
   xAxis: {
     type: "category",
     data: (points.value.length ? points.value.map((p) => p.bucketStart) : props.axisTimes ?? []).map(formatTime),
-    axisLine: { lineStyle: { color: "#c8cdd5" } },
-    axisTick: { lineStyle: { color: "#c8cdd5" } },
-    axisLabel: { fontSize: 10, color: "#666e7a", fontFamily: "IBM Plex Mono, monospace", hideOverlap: true },
+    axisLine: { show: true, lineStyle: { color: "#b8c0cc" } },
+    axisTick: { show: true, lineStyle: { color: "#b8c0cc" } },
+    axisLabel: { fontSize: 10, color: "#5c6575", fontFamily: "IBM Plex Mono, monospace", hideOverlap: true },
   },
   yAxis: {
     type: "value",
     scale: true,
-    axisLine: { show: false },
-    axisTick: { show: false },
-    splitLine: { lineStyle: { color: "#eceef2", type: "dashed" } },
+    axisLine: { show: true, lineStyle: { color: "#b8c0cc" } },
+    axisTick: { show: true, lineStyle: { color: "#b8c0cc" } },
+    splitLine: { lineStyle: { color: "#d5dce6", type: "solid" } },
     // ECharts has no extent for an all-null series. This is axis scale, not data.
-    ...(props.showEmptyChart && !hasValue.value ? { min: 0, max: 1, interval: 0.25, axisLine: { show: true, lineStyle: { color: "#c8cdd5" } } } : {}),
-    axisLabel: { fontSize: 10, color: "#666e7a", fontFamily: "IBM Plex Mono, monospace", formatter: (value: number) => formatAxis(value) },
+    ...(props.showEmptyChart && !hasValue.value ? { min: 0, max: 1, interval: 0.25, axisLine: { show: true, lineStyle: { color: "#b8c0cc" } } } : {}),
+    axisLabel: { fontSize: 10, color: "#5c6575", fontFamily: "IBM Plex Mono, monospace", formatter: (value: number) => formatAxis(value) },
   },
   series: visibleSeries.value.map((s) => ({
     name: s.name,
