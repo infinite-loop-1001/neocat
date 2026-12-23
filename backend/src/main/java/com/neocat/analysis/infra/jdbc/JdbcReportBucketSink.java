@@ -18,7 +18,6 @@ import com.neocat.analysis.domain.bucket.SeriesKey;
 import com.neocat.analysis.domain.bucket.SeriesKind;
 import com.neocat.analysis.domain.schedule.ReportSnapshotSql;
 
-import java.sql.Array;
 import java.sql.Date;
 import java.sql.Timestamp;
 import java.time.LocalDate;
@@ -308,15 +307,7 @@ public class JdbcReportBucketSink implements ReportBucketSinkPort {
         }
 
         private long[] distributionOf(ResultSet rs) throws SQLException {
-            Object raw = rs.getObject("merged_distribution");
-            long[] segments = new long[16];
-            Object content = raw instanceof Array array ? array.getArray() : raw;
-            if (content instanceof Object[] values) {
-                for (int i = 0; i < Math.min(values.length, segments.length); i++) {
-                    segments[i] = values[i] instanceof Number number ? number.longValue() : 0L;
-                }
-            }
-            return segments;
+            return DurationDistribution.segmentsOf(rs.getObject("merged_distribution"));
         }
     }
 }

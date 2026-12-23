@@ -24,6 +24,7 @@ test("空图轴只有时间刻度，不生成业务 Point；小时/周/月/滚�
   assert.equal(hourly[0], start);
   assert.equal(hourly.at(-1), start + 59 * 60000);
   assert.ok(hourly.every((time) => typeof time === "number"));
+  assert.equal(emptyChartAxis("DAY:2026-10-01", clock).length, 144);
   assert.equal(emptyChartAxis("WEEK:2026-09-28", clock).length, 168);
   assert.equal(emptyChartAxis("MONTH:2026-10", clock).length, 31);
   const rolling = emptyChartAxis("RECENT_3H", clock);

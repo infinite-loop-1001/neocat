@@ -7,6 +7,7 @@ import com.neocat.common.DecimalMath;
 
 import com.google.common.collect.Lists;
 import com.neocat.analysis.domain.analyzer.JvmMetric;
+import com.neocat.analysis.domain.analyzer.ProblemCategory;
 import com.neocat.analysis.domain.bucket.AggregatedRow;
 import com.neocat.analysis.domain.bucket.AggregationLevel;
 import com.neocat.analysis.domain.bucket.SeriesKey;
@@ -138,13 +139,28 @@ public class ReportQueryService {
         for (String category : data.typesOf("PROBLEM", service, resolved.getFrom(), resolved.getTo())) {
             var rows = fetchRows("PROBLEM", service, category, null, resolved);
             long total = rows.stream().mapToLong(AggregatedRow::count).sum();
+            if (total <= 0) {
+                continue;
+            }
             Map<String, Object> item = new LinkedHashMap<>();
             item.put("category", category);
             item.put("total", total);
             item.put("supportsPercentile", !"EXCEPTION".equalsIgnoreCase(category));
             result.add(item);
         }
+        result.sort(Comparator.comparingInt(item -> problemOrder(String.valueOf(item.get("category")))));
         return result;
+    }
+
+    /** 无数据的分类不出现；有数据的分类保持异常、慢请求、慢 SQL、慢调用、慢缓存。 */
+    private static int problemOrder(String category) {
+        ProblemCategory[] values = ProblemCategory.values();
+        for (int index = 0; index < values.length; index++) {
+            if (values[index].name().equalsIgnoreCase(category)) {
+                return index;
+            }
+        }
+        return values.length;
     }
 
     public List<Map<String, Object>> problemNames(String service, String category, String range) {
@@ -175,11 +191,24 @@ public class ReportQueryService {
                                       String stat, String range, Integer bucket, String mom, String instances) {
         Stat target = Stat.parse(stat);
         // range 决定窗口，bucket 只覆盖粒度（技术方案 03 §4.2：bucket 可省略，省略时按 range 的默认粒度）。
-        var base = ranges.resolve(parseRange(range), zone.get());
-        if (CollectionUtils.isEmpty(base.getBuckets())) {
-            return emptySeries(service, kind, type, name, target, base);
+        // SPAN 保留调用方写下的起止。先解析成自然桶再取桶边界，会把任意秒扩成整档，详情里填的时间就对不上。
+        RangeSpec spec = parseRange(range);
+        Instant from;
+        Instant to;
+        Granularity granularity;
+        if (spec instanceof Explicit explicit) {
+            from = explicit.getFrom();
+            to = explicit.getTo();
+            granularity = explicit.getGranularity();
+        } else {
+            var base = ranges.resolve(spec, zone.get());
+            if (CollectionUtils.isEmpty(base.getBuckets())) {
+                return emptySeries(service, kind, type, name, target, base);
+            }
+            from = base.getFrom();
+            to = base.getTo();
+            granularity = Granularity.fromSeconds(base.bucketSeconds());
         }
-        Granularity granularity = Granularity.fromSeconds(base.bucketSeconds());
         if (Objects.nonNull(bucket)) {
             Granularity requested = Granularity.fromSeconds(bucket);
             // bucket 只接受已定义的粒度档位；非法值忽略，回落到 range 的默认粒度
@@ -187,7 +216,13 @@ public class ReportQueryService {
                 granularity = requested;
             }
         }
-        var resolved = ranges.resolve(new Explicit(base.getFrom(), base.getTo(), granularity), zone.get());
+        if (Objects.isNull(granularity)) {
+            granularity = Granularity.MINUTE_1;
+        }
+        var resolved = ranges.resolve(new Explicit(from, to, granularity), zone.get());
+        if (CollectionUtils.isEmpty(resolved.getBuckets())) {
+            return emptySeries(service, kind, type, name, target, resolved);
+        }
 
         List<String> instanceList = Objects.isNull(instances) || instances.isBlank()
                 ? Lists.newArrayList()
@@ -382,8 +417,18 @@ public class ReportQueryService {
      */
     public List<Map<String, Object>> samples(String service, String kind, String type, String name,
                                              String range, Integer limit) {
-        var resolved = ranges.resolve(parseRange(range), zone.get());
-        return samplePort.samples(service, type, name, resolved.getFrom(), resolved.getTo(),
+        RangeSpec spec = parseRange(range);
+        Instant from;
+        Instant to;
+        if (spec instanceof Explicit explicit) {
+            from = explicit.getFrom();
+            to = explicit.getTo();
+        } else {
+            var resolved = ranges.resolve(spec, zone.get());
+            from = resolved.getFrom();
+            to = resolved.getTo();
+        }
+        return samplePort.samples(service, type, name, from, to,
                         Objects.isNull(limit) ? TraceConfig.SAMPLE_ROWS : limit).stream()
                 .map(ReportQueryService::sampleToMap)
                 .toList();

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { compileTemplate } from "@vue/compiler-sfc";
-import { problemLabel, problemSupportsDuration } from "../src/api/problem.ts";
+import { problemLabel, problemOrder, problemSupportsDuration } from "../src/api/problem.ts";
 import { comparisonChartSeries } from "../src/api/comparison.ts";
 import { momPoints, seriesWindow, seriesInWindow } from "../src/mock/dataset.ts";
 import * as timeRange from "../src/api/time-range.ts";
@@ -50,6 +50,10 @@ test("五类标签与分位能力符合 PRD 03 §9", () => {
   assert.equal(problemSupportsDuration("SLOW_SQL"), problemSupportsDuration("slow_sql"));
   // 未收录类别不被隐藏，回落为小写原名
   assert.equal(problemLabel("SLOW_NEW"), "slow_new");
+  assert.deepEqual(
+    ["long-url", "exception", "long-cache", "long-sql", "long-call"].sort((a, b) => problemOrder(a) - problemOrder(b)),
+    ["exception", "long-url", "long-sql", "long-call", "long-cache"]
+  );
 });
 
 for (const [type, expectsDuration] of [["EXCEPTION", false], ["SLOW_SQL", true], ["SLOW_CALL", true]]) {

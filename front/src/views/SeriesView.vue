@@ -86,7 +86,7 @@
         </div>
 
         <div>
-          <TimeScope :initial-range="range" :bucket-seconds="bucketSeconds" @change="onRange" />
+          <TimeScope precise :initial-range="range" :bucket-seconds="bucketSeconds" @change="onRange" />
         </div>
 
         <div>

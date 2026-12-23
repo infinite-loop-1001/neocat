@@ -6,7 +6,7 @@ import { parse, compileScript, compileTemplate } from "@vue/compiler-sfc";
 import { transformSync } from "esbuild";
 import { computed, defineComponent, ref } from "vue";
 import { namesInWindow, now } from "../src/mock/dataset.ts";
-import { alignDay, alignHour, alignMonth, alignTo, alignWeek, currentHourScope, isoDate, isoMonth, rangeAt, stepForward, initialTimeSelection, quickTimeBounds } from "../src/api/time-range.ts";
+import { alignDay, alignHour, alignMonth, alignTo, alignWeek, bucketSecondsForSpan, currentHourScope, formatInstant, isoDate, isoMonth, parseInstant, rangeAt, spanRange, stepForLength, stepForward, initialTimeSelection, quickTimeBounds } from "../src/api/time-range.ts";
 
 // 编译真实组件并执行 setup，无浏览器、无额外测试依赖。
 const source = readFileSync(new URL("../src/components/TimeScope.vue", import.meta.url), "utf8");
@@ -38,7 +38,7 @@ function setup(initialTime, props = {}) {
       // 依赖必须显式给出：时间对齐与默认范围只有一份实现，
       // 测试要验证的是真实那一份，而不是另抄的值。
       if (name === "../api/time-range") {
-        return { alignDay, alignHour, alignMonth, alignTo, alignWeek, isoDate, isoMonth, rangeAt, stepForward, initialTimeSelection, quickTimeBounds };
+        return { alignDay, alignHour, alignMonth, alignTo, alignWeek, bucketSecondsForSpan, formatInstant, isoDate, isoMonth, parseInstant, rangeAt, spanRange, stepForLength, stepForward, initialTimeSelection, quickTimeBounds };
       }
       throw new Error(`Unexpected dependency: ${name}`);
     },
@@ -68,16 +68,54 @@ test("显式历史范围初始化控件与请求一致，且不影响默认值",
 });
 
 test("恢复周/月窗口和快捷范围，未来或非法 URL 不能进入未来", () => {
-  for (const range of ["WEEK:2026-09-28", "MONTH:2026-09", "RECENT_3H", "RECENT_24H"]) {
+  for (const range of ["DAY:2026-10-01", "WEEK:2026-09-28", "MONTH:2026-09", "RECENT_3H", "RECENT_24H"]) {
     const { state } = setup(initial, { initialRange: range });
     assert.equal(state.current().range, range);
   }
-  for (const raw of ["HOUR:9999999999999", "MONTH:2026-13", "WEEK:2026-02-31", "garbage"]) {
+  const day = setup(initial, { initialRange: "DAY:2026-10-01" }).state;
+  assert.equal(day.step.value, "d");
+  assert.equal(day.current().bucketSeconds, 600);
+  assert.equal(day.windowLabel.value, "2026/10/01");
+  for (const raw of ["HOUR:9999999999999", "DAY:2026-02-31", "MONTH:2026-13", "WEEK:2026-02-31", "garbage"]) {
     assert.equal(initialTimeSelection(raw, initial).range, currentHourScope(initial).range);
   }
   const { state } = setup(initial, { initialRange: "RECENT_3H" });
   assert.equal(state.windowBounds.value.to - state.windowBounds.value.from, 3 * 3_600_000);
   assert.equal(state.current().bucketSeconds, 300);
+});
+
+test("详情起止按 yyyy-MM-dd HH:mm:ss 填写，H/D/W 以结束时间向前圈选", () => {
+  const { state, events } = setup(initial, { precise: true });
+  assert.equal(state.customOpen.value, false);
+  const hourStart = new Date(2026, 9, 2, 10).getTime();
+  assert.equal(state.draftFrom.value, formatInstant(hourStart));
+  assert.equal(state.draftTo.value, formatInstant(hourStart + 3_600_000));
+  state.setStep("h");
+  assert.equal(state.spanTo.value, initial);
+  assert.equal(state.spanFrom.value, initial - 3_600_000);
+  assert.equal(state.current().range, spanRange(initial - 3_600_000, initial));
+  assert.equal(state.current().bucketSeconds, 60);
+  state.setStep("d");
+  assert.equal(state.spanFrom.value, initial - 86_400_000);
+  assert.equal(state.current().bucketSeconds, 600);
+  state.setStep("w");
+  assert.equal(state.spanFrom.value, initial - 7 * 86_400_000);
+  assert.equal(state.current().bucketSeconds, 3600);
+  const typedFrom = new Date(2026, 9, 1, 8, 15, 2).getTime();
+  const typedTo = new Date(2026, 9, 1, 9, 45, 8).getTime();
+  state.commitInstant("from", { target: { value: formatInstant(typedFrom) } });
+  state.commitInstant("to", { target: { value: formatInstant(typedTo) } });
+  assert.equal(state.spanFrom.value, typedFrom);
+  assert.equal(state.spanTo.value, typedTo);
+  assert.equal(state.current().range, spanRange(typedFrom, typedTo));
+  assert.equal(state.current().bucketSeconds, bucketSecondsForSpan(typedTo - typedFrom));
+  assert.equal(stepForLength(typedTo - typedFrom), "h");
+  const rejected = { value: "2026-02-31 00:00:00" };
+  state.commitInstant("to", { target: rejected });
+  assert.equal(state.spanTo.value, typedTo);
+  assert.equal(rejected.value, formatInstant(typedTo));
+  assert.equal(parseInstant("2026-02-31 00:00:00"), null);
+  assert.ok(events.every((event) => event.range === state.current().range || event.range.startsWith("SPAN:")));
 });
 
 test("默认是当前整点小时，不是带零头的滚动窗口", () => {
@@ -144,7 +182,7 @@ test("快捷范围 ▶ 仍可进入当前自然小时", () => {
   assert.equal(state.canForward.value, true);
 });
 
-for (const step of ["h", "w", "m"]) {
+for (const step of ["h", "d", "w", "m"]) {
   test(`${step}: 历史可回到当前，但未来窗口不发请求`, () => {
     const { state, events } = setup(initial);
     state.setStep(step);
@@ -180,6 +218,7 @@ test("跨小时边界自动恢复 ▶，但时钟刷新不发请求", () => {
 });
 
 for (const [step, start, boundary] of [
+  ["d", new Date(2026, 9, 2, 23, 59), new Date(2026, 9, 3)],
   ["w", new Date(2026, 9, 4, 23, 59), new Date(2026, 9, 5)],
   ["m", new Date(2026, 9, 31, 23, 59), new Date(2026, 10, 1)],
 ]) {

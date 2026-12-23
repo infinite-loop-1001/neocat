@@ -49,6 +49,21 @@ class RangeParamsSpec extends Specification {
         (spec as Month).getMonth() == YearMonth.of(2026, 9)
     }
 
+    def "SPAN:<from>:<to> 解析为任意左闭右开区间，粒度按长度"() {
+        given:
+        def from = Instant.parse("2026-12-23T06:17:02Z")
+        def to = from.plusSeconds(3600)
+
+        when:
+        def spec = RangeParams.parse("SPAN:${from.toEpochMilli()}:${to.toEpochMilli()}", NOW)
+
+        then:
+        spec instanceof Explicit
+        (spec as Explicit).getFrom() == from
+        (spec as Explicit).getTo() == to
+        (spec as Explicit).getGranularity().seconds() == 60
+    }
+
     def "DAY:<yyyy-MM-dd> 解析为自然日"() {
         when:
         def spec = RangeParams.parse("DAY:2026-09-24", NOW)
@@ -109,6 +124,9 @@ class RangeParamsSpec extends Specification {
                 "WEEK:",
                 "MONTH:2026-99",
                 ":123",
+                "SPAN:20:10",
+                "SPAN:nope:10",
+                "SPAN:10",
         ]
     }
 }

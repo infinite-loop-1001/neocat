@@ -11,9 +11,9 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Objects;
 
+import com.neocat.analysis.domain.bucket.DurationDistribution;
 import com.neocat.analysis.domain.schedule.ReportSnapshotSql;
 
-import java.sql.Array;
 import java.sql.Date;
 import java.sql.Timestamp;
 import java.time.LocalDate;
@@ -320,31 +320,11 @@ public class JdbcClickHouseReportQuery implements ClickHouseReportQuery {
         /**
          * 读取合并后的 16 段分布。
          *
-         * <p>以 {@code Object[]} 接收，兼容不同 JDBC 驱动把 ClickHouse Array
-         * 暴露为数组或 {@code java.sql.Array} 的差异。
+         * <p>形态识别集中在 {@link DurationDistribution#segmentsOf(Object)}：
+         * 原始 {@code long[]} 与 {@code java.sql.Array} 都要还原，否则分位是无值。
          */
         private long[] distributionOf(ResultSet rs) throws SQLException {
-            Object raw = rs.getObject("merged_distribution");
-            long[] segments = new long[16];
-            if (raw instanceof Object[] values) {
-                for (int i = 0; i < Math.min(values.length, segments.length); i++) {
-                    segments[i] = toLong(values[i]);
-                }
-                return segments;
-            }
-            if (raw instanceof Array array) {
-                Object content = array.getArray();
-                if (content instanceof Object[] values) {
-                    for (int i = 0; i < Math.min(values.length, segments.length); i++) {
-                        segments[i] = toLong(values[i]);
-                    }
-                }
-            }
-            return segments;
-        }
-
-        private long toLong(Object value) {
-            return value instanceof Number number ? number.longValue() : 0L;
+            return DurationDistribution.segmentsOf(rs.getObject("merged_distribution"));
         }
     }
 }

@@ -132,8 +132,10 @@
 ```text
 kind      = TRANSACTION | EVENT | PROBLEM | METRIC | HEARTBEAT | DEPENDENCY
 range     = HOUR:<epoch> | DAY:<yyyy-MM-dd> | WEEK:<yyyy-MM-dd> | MONTH:<yyyy-MM> |
-            RECENT_1H | RECENT_3H | RECENT_6H | RECENT_12H | RECENT_24H | TODAY | THIS_WEEK
-          也可用 from/to（epoch millis），系统按平台时区对齐桶
+            RECENT_1H | RECENT_3H | RECENT_6H | RECENT_12H | RECENT_24H | TODAY | THIS_WEEK |
+            SPAN:<fromEpochMillis>:<toEpochMillis>
+          SPAN 是任意左闭右开区间（详情里的 yyyy-MM-dd HH:mm:ss 起止）。
+          桶起点仍按平台时区与粒度向下对齐，首尾不足一桶标为部分覆盖。
 bucket    = 可省略；省略时按 range 的默认粒度
             只接受已定义的粒度档位：60 | 300 | 600 | 1200 | 3600 | 86400（秒）
             取值不在这组档位时**忽略该参数**，回落到 range 的默认粒度

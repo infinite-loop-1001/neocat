@@ -10,6 +10,7 @@ import com.neocat.query.infra.port.MetricMetadataPort;
 import com.neocat.query.infra.port.ReportDataPort;
 import com.neocat.query.infra.port.SamplePort;
 
+import com.neocat.analysis.domain.analyzer.SlowThresholdProvider;
 import com.neocat.trace.domain.sample.SampleService;
 import org.springframework.context.annotation.Bean;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -34,8 +35,8 @@ public class QueryWiring {
         return new JdbcMetricMetadataPort(source, json, memory);
     }
     @Bean
-    public SamplePort samplePort(SampleService sampleService) {
-        return SamplePort.of(sampleService);
+    public SamplePort samplePort(SampleService sampleService, SlowThresholdProvider thresholds) {
+        return SamplePort.of(sampleService, thresholds);
     }
     @Bean
     public ClickHouseReportQuery clickHouseReportQuery(

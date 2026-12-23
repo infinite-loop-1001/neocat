@@ -19,7 +19,7 @@
             :class="{ 'is-active': !onlyNonEmpty }"
             type="button"
             @click="onlyNonEmpty = false"
-          >全部分类 ({{ groups.length }})</button>
+          >全部分类 ({{ presentGroups.length }})</button>
           <button
             class="preset-btn"
             :class="{ 'is-active': onlyNonEmpty }"
@@ -138,7 +138,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
-import { problemLabel } from "../api/problem";
+import { problemLabel, problemOrder } from "../api/problem";
 import { api } from "../api";
 import TimeScope from "../components/TimeScope.vue";
 import PageHeader from "../components/PageHeader.vue";
@@ -190,10 +190,16 @@ const SLOW_PRESETS: { label: string; value: number | null }[] = [
 
 const GLYPHS = ["l", "o", "g"] as const;
 
+const presentGroups = computed(() =>
+  [...groups.value]
+    .filter((group) => group.total > 0)
+    .sort((a, b) => problemOrder(a.category) - problemOrder(b.category)),
+);
+
 const filteredGroups = computed(() => {
   const kw = search.value.trim().toLowerCase();
   const threshold = minSlowMs.value;
-  return groups.value.map((group) => {
+  return presentGroups.value.map((group) => {
     const isSlowGroup = group.supportsPercentile;
     const rows = group.rows.filter((row) => {
       if (kw && !row.name.toLowerCase().includes(kw)) return false;

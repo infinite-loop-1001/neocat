@@ -12,6 +12,15 @@ export const PROBLEM_LABELS: Record<string, string> = {
   SLOW_CACHE: "long-cache",
 };
 
+/** 页面分组顺序与 PRD 03 §9 一致：异常、慢请求、慢 SQL、慢调用、慢缓存。 */
+export const PROBLEM_ORDER = ["exception", "long-url", "long-sql", "long-call", "long-cache"] as const;
+
+/** 未收录类别排在五类之后，不插进固定顺序里。 */
+export function problemOrder(label: string): number {
+  const index = PROBLEM_ORDER.indexOf(label as (typeof PROBLEM_ORDER)[number]);
+  return index < 0 ? PROBLEM_ORDER.length : index;
+}
+
 /**
  * 慢类支持耗时与分位，异常不支持（PRD 03 §9）。
  *

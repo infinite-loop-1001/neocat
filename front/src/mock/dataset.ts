@@ -181,6 +181,12 @@ export function seriesWindow(
       const from = Number(tail);
       if (Number.isFinite(from)) return { from, to: from + HOUR, bucketSeconds: 60 };
     }
+    if (head === "DAY") {
+      const d = new Date(`${tail}T00:00:00`);
+      if (!Number.isNaN(d.getTime())) {
+        return { from: d.getTime(), to: d.getTime() + DAY, bucketSeconds: 600 };
+      }
+    }
     if (head === "WEEK") {
       const d = new Date(`${tail}T00:00:00`);
       if (!Number.isNaN(d.getTime())) {
@@ -193,6 +199,21 @@ export function seriesWindow(
         const from = new Date(year, month - 1, 1).getTime();
         const to = new Date(year, month, 1).getTime();
         return { from, to, bucketSeconds: DAY / 1000 };
+      }
+    }
+    if (head === "SPAN") {
+      const [fromText, toText] = tail.split(":");
+      const from = Number(fromText);
+      const to = Number(toText);
+      if (Number.isFinite(from) && Number.isFinite(to) && to > from) {
+        const lengthSeconds = Math.ceil((to - from) / 1000);
+        const inferred = lengthSeconds <= 3600 ? 60
+          : lengthSeconds <= 3 * 3600 ? 300
+            : lengthSeconds <= 6 * 3600 ? 600
+              : lengthSeconds <= 12 * 3600 ? 1200
+                : lengthSeconds <= 24 * 3600 ? 3600
+                  : DAY / 1000;
+        return { from, to, bucketSeconds: bucket > 0 ? bucket : inferred };
       }
     }
   }

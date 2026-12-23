@@ -402,6 +402,31 @@ class DurationDistributionSpec extends Specification {
         merged.percentile(0.50d) > 505.0d
     }
 
+    def "segmentsOf 还原 JDBC 原始数组、装箱数组和字面量，分位不再是无值"() {
+        given: "10 个样本在段 9，模拟 ClickHouse Array(UInt64) 的几种读回形态"
+        long[] primitive = new long[16]
+        primitive[9] = 100L
+        int[] ints = new int[16]
+        ints[9] = 100
+        Object[] boxed = new Object[16]
+        boxed[9] = new BigInteger("100")
+        def sqlArray = Stub(java.sql.Array) {
+            getArray() >> primitive
+        }
+        def literal = "[0, 0, 0, 0, 0, 0, 0, 0, 0, 100, 0, 0, 0, 0, 0, 0]"
+
+        expect:
+        DurationDistribution.segmentsOf(primitive)[9] == 100L
+        DurationDistribution.segmentsOf(ints)[9] == 100L
+        DurationDistribution.segmentsOf(boxed)[9] == 100L
+        DurationDistribution.segmentsOf(sqlArray)[9] == 100L
+        DurationDistribution.segmentsOf([0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L, 100L])[9] == 100L
+        DurationDistribution.segmentsOf(literal)[9] == 100L
+        DurationDistribution.segmentsOf(null).sum() == 0L
+        DurationDistribution.fromSegments(DurationDistribution.segmentsOf(primitive)).count() == 100
+        DurationDistribution.fromSegments(DurationDistribution.segmentsOf(primitive)).percentile(0.99d) != null
+    }
+
     // ── 默认构造 ─────────────────────────────────────────────
 
     def "默认精确上限与设计文档一致（200）"() {

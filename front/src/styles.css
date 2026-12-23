@@ -1179,6 +1179,74 @@ h4 {
   background: var(--bg);
 }
 
+.scope-custom {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.scope-custom-toggle {
+  height: 30px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+  background: var(--bg);
+  color: var(--fg-2);
+  font-family: inherit;
+  font-size: var(--text-xs);
+  padding: 0 10px;
+  cursor: pointer;
+  justify-self: start;
+}
+
+.scope-custom-toggle:hover,
+.scope-custom-toggle[aria-expanded="true"] {
+  background: var(--surface-subtle);
+  color: var(--fg);
+}
+
+.scope-span-inputs {
+  display: grid;
+  gap: 6px;
+}
+
+.scope-span-field {
+  display: grid;
+  grid-template-columns: 2.5em 1fr;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  font-size: var(--text-2xs);
+  color: var(--fg-2);
+}
+
+.scope-span-field .scope-instant {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+  background: var(--bg);
+}
+
+.scope-instant {
+  width: 100%;
+  min-width: 0;
+  border: 0;
+  border-bottom: 1px solid var(--border);
+  background: transparent;
+  color: var(--fg);
+  font-family: var(--font-mono);
+  font-size: var(--text-2xs);
+  line-height: 1.4;
+  padding: 5px 8px;
+  text-align: center;
+}
+
+.scope-instant.is-cutoff {
+  border-bottom: 0;
+}
+
+.scope-instant:focus {
+  outline: 2px solid var(--fg);
+  outline-offset: -2px;
+}
+
 .scope-window {
   flex: 1;
   min-width: 0;

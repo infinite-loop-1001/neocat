@@ -40,8 +40,17 @@ public interface TraceArchiveMapper {
     }
 
     @Mapping(target = "detail", expression = "java(detail(node))")
+    @Mapping(target = "exceptionName", expression = "java(exceptionName(node))")
     @Mapping(target = "downstreamService", source = "remoteCall.downstreamService")
     TraceNode node(RawNode node);
+
+    default String exceptionName(RawNode node) {
+        if (Objects.isNull(node.getException())) {
+            return null;
+        }
+        String name = node.getException().getExceptionName();
+        return Objects.isNull(name) || name.isBlank() ? null : name;
+    }
 
     default String detail(RawNode node) {
         if (Objects.isNull(node.getException())) {

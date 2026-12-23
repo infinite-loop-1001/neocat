@@ -1,6 +1,7 @@
 package com.neocat.common.time.bucket;
 
 import java.time.Duration;
+
 import org.springframework.modulith.NamedInterface;
 
 /**
@@ -42,5 +43,29 @@ public enum Granularity {
             }
         }
         return null;
+    }
+
+    /**
+     * 显式 from/to 未指定粒度时，按区间长度选档位。
+     * 与技术方案 03 §4.2 的快捷范围粒度同一张表。
+     */
+    public static Granularity forDuration(Duration length) {
+        long seconds = length.getSeconds();
+        if (seconds <= 3600) {
+            return MINUTE_1;
+        }
+        if (seconds <= 3 * 3600) {
+            return MINUTE_5;
+        }
+        if (seconds <= 6 * 3600) {
+            return MINUTE_10;
+        }
+        if (seconds <= 12 * 3600) {
+            return MINUTE_20;
+        }
+        if (seconds <= 24 * 3600) {
+            return HOUR_1;
+        }
+        return DAY_1;
     }
 }

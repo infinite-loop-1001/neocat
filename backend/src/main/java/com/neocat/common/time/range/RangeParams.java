@@ -1,5 +1,8 @@
 package com.neocat.common.time.range;
 
+import com.neocat.common.time.bucket.Granularity;
+
+import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.YearMonth;
@@ -10,11 +13,13 @@ import org.springframework.modulith.NamedInterface;
 /**
  * `range` 查询参数解析（技术方案 03-api-contract.md §4.1）。
  *
- * <p>契约里 `range` 有两种写法，二者都必须支持：
+ * <p>契约里 `range` 有三种写法，都必须支持：
  * <ul>
  *   <li><b>快捷范围</b>：{@code RECENT_1H}、{@code RECENT_24H}、{@code TODAY}、{@code THIS_WEEK}；</li>
  *   <li><b>固定周期</b>：{@code HOUR:<epoch millis>}、{@code DAY:<yyyy-MM-dd>}、
  *       {@code WEEK:<yyyy-MM-dd>}、{@code MONTH:<yyyy-MM>}。</li>
+ *   <li><b>任意区间</b>：{@code SPAN:<fromEpochMillis>:<toEpochMillis>}，左闭右开。
+ *       详情页用它表达 {@code yyyy-MM-dd HH:mm:ss} 起止。</li>
  * </ul>
  *
  * <p>固定周期是「前后翻页」这类窗口导航的载体：调用方给出对齐后的窗口起点，
@@ -50,6 +55,8 @@ public class RangeParams {
                         return new Week(LocalDate.parse(tail));
                     case "MONTH":
                         return new Month(YearMonth.parse(tail));
+                    case "SPAN":
+                        return parseSpan(tail);
                     default:
                         break;
                 }
@@ -72,5 +79,21 @@ public class RangeParams {
             default -> RangeQuick.RECENT_1H;
         };
         return new QuickRange(target, now);
+    }
+
+    /** {@code fromMillis:toMillis}。终点不晚于起点时抛出，由调用方回退到最近 1 小时。 */
+    private static Explicit parseSpan(String tail) {
+        int split = tail.indexOf(':');
+        if (split <= 0 || split >= tail.length() - 1) {
+            throw new IllegalArgumentException("SPAN 缺少起止");
+        }
+        long fromMillis = Long.parseLong(tail.substring(0, split).trim());
+        long toMillis = Long.parseLong(tail.substring(split + 1).trim());
+        if (toMillis <= fromMillis) {
+            throw new IllegalArgumentException("SPAN 终点必须晚于起点");
+        }
+        Instant from = Instant.ofEpochMilli(fromMillis);
+        Instant to = Instant.ofEpochMilli(toMillis);
+        return new Explicit(from, to, Granularity.forDuration(Duration.between(from, to)));
     }
 }

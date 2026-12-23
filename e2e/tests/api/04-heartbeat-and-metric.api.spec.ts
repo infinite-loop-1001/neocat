@@ -314,7 +314,7 @@ test.describe("04 Heartbeat & Metric Semantics", () => {
     expect(sumCounts(((await andRes.json()) as MetricCountResponse).points)).toBe(2);
     });
 
-    await stepCheck("channel=miniapp 次数为 0，并带 ZERO 质量点", async () => {
+    await stepCheck("channel=miniapp 次数为 0，且该分钟是可比较的 0", async () => {
     const zeroFilter = encodeURIComponent(JSON.stringify({ channel: ["miniapp"] }));
     const zeroRes = await request.get(
       `/api/reports/metric/count?service=${encodeURIComponent(svc)}&metric=${encodeURIComponent(metricName)}&range=RECENT_1H&filters=${zeroFilter}`,
@@ -322,7 +322,14 @@ test.describe("04 Heartbeat & Metric Semantics", () => {
     expect(zeroRes.status()).toBe(200);
     const zeroData = (await zeroRes.json()) as MetricCountResponse;
     expect(sumCounts(zeroData.points)).toBe(0);
-    expect(zeroData.points.some((p) => p.quality === "ZERO" && p.value === 0)).toBe(true);
+    // 已结束的分钟是 ZERO；样本落在仍在写入的当前分钟时是 REALTIME 或 PARTIAL。两者的值都是 0，不是缺口。
+    expect(
+      zeroData.points.some(
+        (point) =>
+          point.value === 0 &&
+          (point.quality === "ZERO" || point.quality === "REALTIME" || point.quality === "PARTIAL"),
+      ),
+    ).toBe(true);
     });
 
     await stepCheck("非法 filters JSON 返回 400", async () => {

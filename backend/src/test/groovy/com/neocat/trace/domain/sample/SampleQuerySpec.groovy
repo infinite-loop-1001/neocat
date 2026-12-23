@@ -186,6 +186,53 @@ class SampleQuerySpec extends Specification {
         samples[0].getMessageId() == "m-ex"
     }
 
+    def "异常 Logview 按异常名命中失败调用，不把成功调用算进去"() {
+        given:
+        candidates('order', FROM, TO, [
+                tree("m-fail", "TRANSACTION", "URL", "GET /pay", "ERROR", 40L, "TimeoutException"),
+                tree("m-ok", "TRANSACTION", "URL", "GET /pay", "0", 40L, "TimeoutException"),
+                tree("m-other", "TRANSACTION", "URL", "GET /other", "ERROR", 40L, "IllegalStateException"),
+        ])
+
+        expect:
+        service.samples(problemQuery("EXCEPTION", "TimeoutException", null), NOW, RETENTION)*.getMessageId() == ["m-fail"]
+    }
+
+    def "异常没有名字时 Logview 退化为失败节点的 Name"() {
+        given:
+        candidates('order', FROM, TO, [
+                tree("m-me", "TRANSACTION", "URL", "GET /api/me", "ERROR", 12L, null),
+                tree("m-ok", "TRANSACTION", "URL", "GET /api/me", "0", 12L, null),
+        ])
+
+        expect:
+        service.samples(problemQuery("EXCEPTION", "GET /api/me", null), NOW, RETENTION)*.getMessageId() == ["m-me"]
+    }
+
+    def "慢 URL Logview 只保留超过阈值的同名 Transaction"() {
+        given:
+        candidates('order', FROM, TO, [
+                tree("m-slow", "TRANSACTION", "URL", "/orders", "0", 1500L, null),
+                tree("m-fast", "TRANSACTION", "URL", "/orders", "0", 20L, null),
+                tree("m-sql", "TRANSACTION", "SQL", "/orders", "0", 1500L, null),
+        ])
+
+        expect:
+        service.samples(problemQuery("SLOW_URL", "/orders", 1000L), NOW, RETENTION)*.getMessageId() == ["m-slow"]
+    }
+
+    private static TraceTree tree(String messageId, String kind, String category, String name,
+                                  String status, long durationMs, String exceptionName) {
+        new TraceTree(messageId, messageId, null, "", "order", "ip", NOW.minusSeconds(10).toEpochMilli(),
+                "fp-" + messageId,
+                [new TraceNode("n-1", kind, category, name, status, NOW.minusSeconds(10).toEpochMilli(),
+                        durationMs, null, [:], null, null, exceptionName)])
+    }
+
+    private static SampleQuery problemQuery(String problemCategory, String name, Long minDurationExclusive) {
+        new SampleQuery("order", null, name, null, FROM, TO, problemCategory, 30, minDurationExclusive)
+    }
+
     // ── 取样条目内容 ─────────────────────────────────────────
 
     def "取样条目包含下钻所需的 messageId、时间、耗时、状态与摘要"() {

@@ -1,9 +1,11 @@
 package com.neocat.analysis.domain.bucket;
 
-import java.util.Arrays;
-import java.util.Objects;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.sql.Array;
+import java.sql.SQLException;
+import java.util.Arrays;
+import java.util.Objects;
 
 import com.neocat.common.DecimalMath;
 import org.springframework.modulith.NamedInterface;
@@ -146,6 +148,98 @@ public class DurationDistribution {
             distribution.total += distribution.segments[i];
         }
         return distribution;
+    }
+
+    /**
+     * 把 ClickHouse 读回的分布还原成 16 段计数。
+     *
+     * <p>同一列在 JDBC 0.6 上可能是 {@code long[]}、{@code Object[]}、
+     * {@link Array}，也可能是写入时使用的数组字面量。只认 {@code Object[]}
+     * 会把直方图当成全 0，历史报表的分位随之变成无值，而次数和 min/max 仍在。
+     *
+     * @param raw 驱动返回的分布列，可为 null
+     * @return 长度固定为 {@link #SEGMENTS} 的计数；无法识别时为全 0
+     */
+    public static long[] segmentsOf(Object raw) throws SQLException {
+        long[] segments = new long[SEGMENTS];
+        fillSegments(segments, unwrapSqlArray(raw));
+        return segments;
+    }
+
+    private static Object unwrapSqlArray(Object raw) throws SQLException {
+        Object current = raw;
+        for (int depth = 0; depth < 3 && current instanceof Array array; depth++) {
+            current = array.getArray();
+        }
+        return current;
+    }
+
+    private static void fillSegments(long[] segments, Object content) {
+        if (Objects.isNull(content)) {
+            return;
+        }
+        if (content instanceof CharSequence text) {
+            fillFromLiteral(segments, text);
+            return;
+        }
+        if (content.getClass().isArray()) {
+            int length = Math.min(java.lang.reflect.Array.getLength(content), SEGMENTS);
+            for (int i = 0; i < length; i++) {
+                segments[i] = toCount(java.lang.reflect.Array.get(content, i));
+            }
+            return;
+        }
+        if (content instanceof Iterable<?> values) {
+            int index = 0;
+            for (Object value : values) {
+                if (index >= SEGMENTS) {
+                    break;
+                }
+                segments[index] = toCount(value);
+                index++;
+            }
+            return;
+        }
+        String text = String.valueOf(content).trim();
+        if (text.startsWith("[") && text.endsWith("]")) {
+            fillFromLiteral(segments, text);
+        }
+    }
+
+    private static void fillFromLiteral(long[] segments, CharSequence text) {
+        String body = text.toString().trim();
+        if (body.startsWith("[")) {
+            body = body.substring(1);
+        }
+        if (body.endsWith("]")) {
+            body = body.substring(0, body.length() - 1);
+        }
+        if (body.isBlank()) {
+            return;
+        }
+        String[] parts = body.split(",");
+        int length = Math.min(parts.length, SEGMENTS);
+        for (int i = 0; i < length; i++) {
+            segments[i] = toCount(parts[i].trim());
+        }
+    }
+
+    private static long toCount(Object value) {
+        if (Objects.isNull(value)) {
+            return 0L;
+        }
+        if (value instanceof Number number) {
+            return number.longValue();
+        }
+        String text = value.toString().trim();
+        if (text.isEmpty()) {
+            return 0L;
+        }
+        try {
+            return new BigDecimal(text).longValue();
+        } catch (NumberFormatException ignored) {
+            return 0L;
+        }
     }
 
     /**

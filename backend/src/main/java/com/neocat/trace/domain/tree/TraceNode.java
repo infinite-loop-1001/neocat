@@ -42,13 +42,22 @@ public class TraceNode {
 
     private final String downstreamService;
 
+    /** Problem 异常聚合键。旧树没有该字段时为 null，取样退化为节点 Name。 */
+    private final String exceptionName;
+
     public TraceNode(String nodeId, String kind, String category, String name, String status, long timestamp, long durationMs, String detail, Map<String, String> tags) {
-        this(nodeId, kind, category, name, status, timestamp, durationMs, detail, tags, null, null);
+        this(nodeId, kind, category, name, status, timestamp, durationMs, detail, tags, null, null, null);
+    }
+
+    public TraceNode(String nodeId, String kind, String category, String name, String status, long timestamp,
+                     long durationMs, String detail, Map<String, String> tags, String parentNodeId, String downstreamService) {
+        this(nodeId, kind, category, name, status, timestamp, durationMs, detail, tags, parentNodeId, downstreamService, null);
     }
 
     @Default
     public TraceNode(String nodeId, String kind, String category, String name, String status, long timestamp,
-                     long durationMs, String detail, Map<String, String> tags, String parentNodeId, String downstreamService) {
+                     long durationMs, String detail, Map<String, String> tags, String parentNodeId,
+                     String downstreamService, String exceptionName) {
         this.nodeId = nodeId;
         this.kind = kind;
         this.category = category;
@@ -60,6 +69,7 @@ public class TraceNode {
         this.tags = tags;
         this.parentNodeId = parentNodeId;
         this.downstreamService = downstreamService;
+        this.exceptionName = exceptionName;
     }
 
     /**

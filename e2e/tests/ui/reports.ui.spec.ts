@@ -184,31 +184,33 @@ test.describe("报表域指标（Event / Problem / Host / Metric / Dependency）
       await page.getByRole("button", { name: /仅有数据/ }).click();
       const exceptionGroup = problemGroup(page, "exception");
       const slowGroup = problemGroup(page, "long-url");
+      await expect(page.locator(".problem-category")).toHaveText(["exception", "long-url"]);
       await expect(exceptionGroup.locator(".problem-meta .num")).toHaveText("1");
       await expect(slowGroup.locator(".problem-meta .num")).toHaveText("1");
+      await expect(exceptionGroup.locator(".log-glyph").first()).toBeVisible();
+      await expect(slowGroup.locator(".log-glyph").first()).toBeVisible();
       await expect(exceptionGroup.getByRole("link", { name: "查看 TimeoutException 趋势" }).locator("td").nth(1)).toHaveText("1");
       await expect(slowGroup.getByRole("link", { name: `查看 ${seeded.slowName} 趋势` }).locator("td").nth(1)).toHaveText("1");
       await expect(page.locator(".side-rail").getByRole("link", { name: "Problem", exact: true })).toHaveClass(/is-active/);
     });
 
-    await stepShot(page, "下钻慢 URL 趋势，统计项包含耗时", async () => {
-      await problemGroup(page, "long-url").getByRole("link", { name: `查看 ${seeded.slowName} 趋势` }).click();
+    await stepShot(page, "下钻慢 URL 趋势，Hits 曲线和耗时统计项都在", async () => {
+      await problemGroup(page, "long-url").getByRole("link", { name: `查看 ${seeded.slowName} 趋势` }).locator("td").first().click();
       await expect(page).toHaveURL(new RegExp(`/problem/SLOW_URL/${encodeURIComponent(seeded.slowName)}`));
       await expect(page.getByRole("heading", { name: "Problem", exact: true })).toBeVisible();
+      await expect(page.getByRole("figure", { name: "默认显示桶内 Hits 总次数" })).toBeVisible();
       await expect(page.getByRole("heading", { name: "调用取样" })).toBeVisible();
       await expect(page.locator("#stat")).toContainText("Avg Duration");
-      await expect(page.getByRole("button", { name: "查看消息树" }).first()).toBeVisible();
     });
 
     await stepShot(page, "回到 Problem 再下钻 TimeoutException，异常趋势没有耗时统计项", async () => {
       await page.getByRole("link", { name: "← 返回 Problem" }).click();
       await expect(page.getByRole("heading", { name: "Problem", exact: true })).toBeVisible();
       await page.getByRole("button", { name: /仅有数据/ }).click();
-      await problemGroup(page, "exception").getByRole("link", { name: "查看 TimeoutException 趋势" }).click();
+      await problemGroup(page, "exception").getByRole("link", { name: "查看 TimeoutException 趋势" }).locator("td").first().click();
       await expect(page).toHaveURL(/\/problem\/EXCEPTION\/TimeoutException/);
       await expect(page.getByRole("heading", { name: "调用取样" })).toBeVisible();
       await expect(page.locator("#stat")).not.toContainText("Avg Duration");
-      await expect(page.getByText("失败").first()).toBeVisible();
     });
 
     await stepShot(page, "确认 Problem 流程没有未捕获异常或 5xx", async () => {
@@ -422,7 +424,7 @@ test.describe("报表域指标（Event / Problem / Host / Metric / Dependency）
       await expect(page.getByRole("heading", { name: "Dependency", exact: true })).toBeVisible();
       await expect(kpi(page, "依赖汇总", "Downstream Peers")).toHaveText("1");
       await expect(kpi(page, "依赖汇总", "Outbound Calls")).toHaveText("2");
-      const row = page.getByRole("row", { name: seeded.peer });
+      const row = page.getByRole("link", { name: seeded.peer });
       await expect(row.getByRole("cell").nth(1)).toHaveText("2");
       await expect(row.getByRole("cell").nth(2)).toHaveText("50.00%");
       await expect(page.getByRole("heading", { name: "下游（本服务调用）" })).toBeVisible();

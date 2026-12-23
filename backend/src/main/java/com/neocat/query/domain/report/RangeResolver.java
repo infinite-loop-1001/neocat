@@ -49,22 +49,6 @@ public class RangeResolver {
      * <p>与技术方案 03 §4.2 的快捷范围粒度保持一致。
      */
     public Granularity inferredGranularity(Duration length) {
-        long seconds = length.getSeconds();
-        if (seconds <= 3600) {
-            return Granularity.MINUTE_1;
-        }
-        if (seconds <= 3 * 3600) {
-            return Granularity.MINUTE_5;
-        }
-        if (seconds <= 6 * 3600) {
-            return Granularity.MINUTE_10;
-        }
-        if (seconds <= 12 * 3600) {
-            return Granularity.MINUTE_20;
-        }
-        if (seconds <= 24 * 3600) {
-            return Granularity.HOUR_1;
-        }
-        return Granularity.DAY_1;
+        return Granularity.forDuration(length);
     }
 }
