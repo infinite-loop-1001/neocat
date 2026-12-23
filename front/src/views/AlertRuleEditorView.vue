@@ -58,7 +58,7 @@
                 <option value="EVENT">EVENT</option>
                 <option value="PROBLEM">PROBLEM</option>
                 <option value="METRIC">METRIC</option>
-                <option value="HEARTBEAT">HEARTBEAT</option>
+                <option value="HEARTBEAT">Host</option>
               </select>
             </div>
 
@@ -296,7 +296,8 @@ function orgTargetKey(target: AlertableTarget): string {
 function orgTargetLabel(target: AlertableTarget): string {
   const prefix = target.kind === "CARD_RESULT" ? `卡片 #${target.cardId}` : "原始统计项";
   const stats = (target.stats ?? []).length ? ` [${target.stats.join(", ")}]` : "";
-  return `${prefix} · ${target.service} · ${target.targetKind} · ${target.targetType} ${target.targetName}${stats}`;
+  const kindLabel = target.targetKind === "HEARTBEAT" ? "Host" : target.targetKind;
+  return `${prefix} · ${target.service} · ${kindLabel} · ${target.targetType} ${target.targetName}${stats}`;
 }
 
 function formatTime(ms: number): string {

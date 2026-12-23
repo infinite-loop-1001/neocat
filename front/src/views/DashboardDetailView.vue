@@ -23,7 +23,7 @@
           <h3 class="dashboard-card-title">{{ card.targetName }}</h3>
           <div class="dashboard-card-meta">
             <span class="status mono">{{ card.formula }}</span>
-            <span class="status mono">{{ card.targetKind }}</span>
+            <span class="status mono">{{ card.targetKind === "HEARTBEAT" ? "Host" : card.targetKind }}</span>
             <span v-if="card.unit" class="status mono">{{ card.unit }}</span>
             <span
               v-for="(line, idx) in card.thresholdLines"
@@ -69,7 +69,7 @@
             <option value="EVENT">EVENT</option>
             <option value="PROBLEM">PROBLEM</option>
             <option value="METRIC">METRIC</option>
-            <option value="HEARTBEAT">HEARTBEAT</option>
+            <option value="HEARTBEAT">Host</option>
           </select>
         </div>
 

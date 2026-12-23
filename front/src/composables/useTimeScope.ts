@@ -3,7 +3,7 @@ import { currentHourScope, initialTimeSelection } from "../api/time-range";
 
 /**
  * 跨路由共享的时间范围状态（会话内存态）。
- * 切换 Transaction / Event / Problem / Heartbeat / Dependency / Dashboard 时保持同一时间窗口。
+ * 切换 Transaction / Event / Problem / Host / Dependency / Dashboard 时保持同一时间窗口。
  */
 const initial = currentHourScope();
 const sharedRange = ref(initial.range);

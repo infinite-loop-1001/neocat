@@ -64,7 +64,7 @@
             <td class="actions">
               <button class="btn btn-ghost btn-sm" type="button" @click.stop="openDomain(s.name, 'transaction')">Transaction</button>
               <button class="btn btn-ghost btn-sm" type="button" @click.stop="openDomain(s.name, 'problem')">Problem</button>
-              <button class="btn btn-ghost btn-sm" type="button" @click.stop="openDomain(s.name, 'heartbeat')">Heartbeat</button>
+              <button class="btn btn-ghost btn-sm" type="button" @click.stop="openDomain(s.name, 'host')">Host</button>
             </td>
           </tr>
           <tr v-if="!paged.length">

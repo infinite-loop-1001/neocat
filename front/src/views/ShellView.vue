@@ -233,14 +233,14 @@ const servicePickerRef = ref<HTMLElement | null>(null);
 const adminPopRef = ref<HTMLElement | null>(null);
 const serviceSearchInput = ref<HTMLInputElement | null>(null);
 
-/** PRD 支持的服务报表域（不含已排除的应用总览、Business、Hosts）。 */
+/** 服务报表域。JVM 实例页对外叫 Host，路径是 host；报表类型仍是 HEARTBEAT。 */
 const domains = [
-  { kind: "TRANSACTION", label: "Transaction" },
-  { kind: "EVENT", label: "Event" },
-  { kind: "PROBLEM", label: "Problem" },
-  { kind: "HEARTBEAT", label: "Heartbeat" },
-  { kind: "METRIC", label: "Metric" },
-  { kind: "DEPENDENCY", label: "Dependency" },
+  { kind: "TRANSACTION", label: "Transaction", slug: "transaction" },
+  { kind: "EVENT", label: "Event", slug: "event" },
+  { kind: "PROBLEM", label: "Problem", slug: "problem" },
+  { kind: "HEARTBEAT", label: "Host", slug: "host" },
+  { kind: "METRIC", label: "Metric", slug: "metric" },
+  { kind: "DEPENDENCY", label: "Dependency", slug: "dependency" },
 ];
 
 /** 跨服务与全局入口，统一置于侧边栏。 */
@@ -254,7 +254,7 @@ const service = computed(() => (route.params.service as string) ?? "");
 const isServiceRoute = computed(() => route.path.startsWith("/svc/"));
 const kind = computed(() => {
   const segments = route.path.split("/");
-  const found = domains.find((d) => d.kind.toLowerCase() === segments[3]);
+  const found = domains.find((d) => d.slug === segments[3]);
   return found?.kind ?? "TRANSACTION";
 });
 
@@ -269,7 +269,8 @@ const filteredServices = computed(() => filterServicesFuzzy(services.value, q.va
 function domainPath(domainKind: string): string {
   const target = service.value || services.value[0]?.name;
   if (!target) return "/services";
-  return `/svc/${target}/${domainKind.toLowerCase()}`;
+  const slug = domains.find((d) => d.kind === domainKind)?.slug ?? domainKind.toLowerCase();
+  return `/svc/${target}/${slug}`;
 }
 
 function isGlobalActive(prefix: string): boolean {
@@ -292,9 +293,10 @@ function closeServiceMenu() {
 }
 
 async function selectService(serviceName: string) {
-  const targetKind = isServiceRoute.value ? kind.value.toLowerCase() : "transaction";
+  const slug = domains.find((d) => d.kind === kind.value)?.slug ?? "transaction";
+  const targetSlug = isServiceRoute.value ? slug : "transaction";
   closeServiceMenu();
-  await router.push(`/svc/${serviceName}/${targetKind}`);
+  await router.push(`/svc/${serviceName}/${targetSlug}`);
 }
 
 function onServiceSearchKeydown(event: KeyboardEvent) {

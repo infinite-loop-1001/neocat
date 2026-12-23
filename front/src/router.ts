@@ -8,7 +8,7 @@ import { createAccessGuard } from "./access-guard";
  * 已按 PRD 明确排除项清理：
  * - 应用总览（OverviewView）
  * - Business 漏斗（BusinessView）
- * - Hosts（Heartbeat 为 JVM 实例维度，已改为 heartbeat）
+ * - 跨服务 Hosts 总览（JVM 实例维度走 Host 页，路径 /host；报表类型仍是 HEARTBEAT）
  * - 全局大盘（大盘只挂叶子组织）
  */
 export const router = createRouter({
@@ -34,7 +34,11 @@ export const router = createRouter({
         { path: "svc/:service/event/:type/:name", name: "event-series", component: () => import("./views/SeriesView.vue"), props: { kind: "EVENT" } },
         { path: "svc/:service/problem", name: "problem", component: () => import("./views/ProblemView.vue") },
         { path: "svc/:service/problem/:type/:name", name: "problem-series", component: () => import("./views/SeriesView.vue"), props: { kind: "PROBLEM" } },
-        { path: "svc/:service/heartbeat", name: "heartbeat", component: () => import("./views/HeartbeatView.vue") },
+        { path: "svc/:service/host", name: "host", component: () => import("./views/HeartbeatView.vue") },
+        {
+          path: "svc/:service/heartbeat",
+          redirect: (to) => `/svc/${encodeURIComponent(String(to.params.service))}/host`,
+        },
         { path: "svc/:service/metric", name: "metric", component: () => import("./views/MetricView.vue") },
         { path: "svc/:service/metric/:metric", name: "metric-detail", component: () => import("./views/MetricView.vue") },
         { path: "svc/:service/dependency", name: "dependency", component: () => import("./views/DependencyView.vue") },

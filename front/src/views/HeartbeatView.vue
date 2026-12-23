@@ -1,6 +1,6 @@
 <template>
   <section class="workspace-panel service-report-panel">
-    <PageHeader title="Heartbeat" :breadcrumb="`${service} / Heartbeat (JVM)`">
+    <PageHeader title="Host" :breadcrumb="`${service} / Host (JVM)`">
       <TimeScope :initial-range="range" :bucket-seconds="bucketSeconds" @change="onRange" />
     </PageHeader>
 

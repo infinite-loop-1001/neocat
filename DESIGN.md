@@ -22,7 +22,7 @@ NeoCat 是一款高密度应用性能监控（APM）平台，服务于研发与 
    - 全面禁用弥散投影（`box-shadow` 仅允许用于无模糊的硬质内描边 `inset 2px/3px 0 0`）。
    - 层次由「表面明度阶梯 + 三层结构线」共同构建；容器圆角保持 `0px`，微交互控件（按钮、输入框、标签）限制在 `2px`，坚决杜绝胶囊圆角与卡片浮雕。
 4. **最短动线（Shortest Path to Diagnosis）**：
-   - 保持全站信息架构与 PRD 32 条链路一致：不新增总览大屏、Business 漏斗或 Hosts 页面；服务报表域（Transaction / Event / Problem / Heartbeat / Metric / Dependency）铺满工作区全宽，管理与配置类页面维持 `1280px` 最佳阅读宽度。
+   - 保持全站信息架构与 PRD 32 条链路一致：不新增总览大屏、Business 漏斗或跨服务 Hosts 总览；服务报表域（Transaction / Event / Problem / Host / Metric / Dependency）铺满工作区全宽，管理与配置类页面维持 `1280px` 最佳阅读宽度。JVM 实例页对外叫 Host，路径 `/host`，报表类型仍是 `HEARTBEAT`。
 
 ---
 
@@ -135,7 +135,7 @@ NeoCat 是一款高密度应用性能监控（APM）平台，服务于研发与 
 │ ▌Transaction            │  padding: 24px (--space-6)                         │
 │   Event                 │                                                    │
 │   Problem               │  ┌──────────────────────────────────────────────┐  │
-│   Heartbeat             │  │ Panel Header (2px #181A1F bottom rule)       │  │
+│   Host                  │  │ Panel Header (2px #181A1F bottom rule)       │  │
 │   Metric                │  ├──────────────────────────────────────────────┤  │
 │   Dependency            │  │ Spec Hint Strip (subtle 2px left rule)       │  │
 │                         │  ├──────────────────────────────────────────────┤  │
@@ -155,7 +155,7 @@ NeoCat 是一款高密度应用性能监控（APM）平台，服务于研发与 
   - 右侧工具区：采用统一 `16px`、`1.5px` 描边 SVG 线性图标替代原始 Unicode 字符（管理齿轮弹层、账号名称 Mono 标签、退出图标）。
 - **左侧导航轨（Side Rail, `232px`）**：
   - 底色 `#F5F6F8`，右边界 `1px solid #D4D8DF`。
-  - 上半区 `MONITOR DOMAIN`：严格列出 PRD 定义的 6 个服务报表域（`Transaction` / `Event` / `Problem` / `Heartbeat` / `Metric` / `Dependency`，首字母大写）。激活项铺纯白底 `#FFFFFF` + 左侧 `2px solid #111317` 硬边 + 字重 `600`。
+  - 上半区 `MONITOR DOMAIN`：严格列出 6 个服务报表域（`Transaction` / `Event` / `Problem` / `Host` / `Metric` / `Dependency`，首字母大写）。激活项铺纯白底 `#FFFFFF` + 左侧 `2px solid #111317` 硬边 + 字重 `600`。Host 对应 JVM 实例页，路径 `/host`。
   - 下半区 `SERVICES`：内嵌紧凑搜索框（带 14px 搜索图标）+ 服务列表，每行右侧以等宽浅灰徽标展示实例数。
 - **工作区宽度契约（严格匹配现有单测保护）**：
   - 通用页面（服务列表、大盘、告警、Trace、账号、组织、平台配置）：`.workspace-panel` 维持 `max-width: 1280px`。
@@ -302,7 +302,7 @@ Trace 页面的核心任务是在 3 秒内看清**两层嵌套结构**（服务�
 | | `NameMetricsView` | `/svc/:service/{transaction,event}/:type` | 全宽工作区；面包屑式标题 `Transaction / URL / Name`，右侧 `TimeScope` + `← 返回 Type` 并排；高密度表格保持与 Type 表一致的数值配色与对齐。 |
 | | `SeriesView` | `/svc/:service/{transaction,event,problem}/:type/:name` | 全宽双栏（`1fr` 主区 + `240px` Sticky 右侧筛选栏）。主区由上至下：等宽上下文路径栏 → 主趋势图（支持日/周/月环比虚线对比与断线缺口）→ `MachinePicker` → 调用取样表（含「查看 Trace」/「原始树已过期」）。右栏收纳环比复选、竖排 `TimeScope` 与统计项选择器。 |
 | | `ProblemView` | `/svc/:service/problem` | 全宽 5 分类矩阵（`exception` / `long-url` / `long-sql` / `long-call` / `long-cache`）；左栏语义指示条 + 总命中数，右表对齐 `Name / Total / P99 / Samples`，`l/o/g` 无彩色明度阶梯条带一键直达 Trace。 |
-| | `HeartbeatView` | `/svc/:service/heartbeat` | 全宽布局；顶部 `TimeScope` + `MachinePicker`（仅列 JVM 实例），按「内存信息（堆/年轻代/老年代/元空间）→ GC 信息 → 线程信息」分层，3 列自适应 `MiniChart` 网格 + 实例色一致图例 + `?` 口径浮层。 |
+| | `HeartbeatView` | `/svc/:service/host` | 全宽布局，页面标题为 Host；顶部 `TimeScope` + `MachinePicker`（仅列 JVM 实例），按「内存信息（堆/年轻代/老年代/元空间）→ GC 信息 → 线程信息」分层，3 列自适应 `MiniChart` 网格 + 实例色一致图例 + `?` 口径浮层。旧路径 `/heartbeat` 重定向到 `/host`。 |
 | | `MetricView` | `/svc/:service/metric(/:metric)` | 全宽布局；列表态为自适应 `MiniChart` 卡片网格（含空轴占位与「查看详情 →」）；详情态顶部为结构化标签筛选面板（`fieldset` 标签组 + 搜索 + 一键清空 + 当前曲线口径）+ 大幅 `ReportChart` + `MERGED_OTHER` 缺口说明条。 |
 | | `DependencyView` | `/svc/:service/dependency` | 全宽双栏（下游 / 上游并排），各含独立小标题与 5 列高密度表（服务名、调用次数、失败率红字高亮、平均耗时、tp99）。 |
 | **调用链** | `TraceView` | `/trace/:messageId` | 限宽 `1280px`（高密瀑布流可扩展至全宽）；超期（410）显示红框横幅；正常态展示「顶部 Trace 摘要条（含慢+异常瓶颈速览）+ 双层正交树连线调用树」——跨服务节点以 `2px` 折线 + `L0/L1` 跳数标签嵌套呈现（绿已收到 / 红缺失 / 黄已过期），服务内 Span 表采用正交树枝连接父子、统一刻度耗时瀑布条（ms + %），并对**耗时长且异常**节点施加全行浅红洗底、`3px` 红边、深红粗体数值、实心红底 `慢 · 异常` 标签着重标红。 |
@@ -325,7 +325,7 @@ Trace 页面的核心任务是在 3 秒内看清**两层嵌套结构**（服务�
    - `.workspace-panel.service-report-panel`、`.workspace-panel.metric-panel`、`.workspace-panel.problem-panel` 保留 `width: 100%; max-width: none; min-width: 0;`；
    - `.series-layout` 保留 `grid-template-columns: minmax(0, 1fr) 240px`；
    - 5 个服务报表视图根元素保持 `<section class="workspace-panel service-report-panel">`；
-   - `ShellView` 中 `domains` 顺序与首字母大写标签（`Transaction`, `Event`, `Problem`, `Heartbeat`, `Metric`, `Dependency`）不得更改。
+   - `ShellView` 中 `domains` 顺序与首字母大写标签（`Transaction`, `Event`, `Problem`, `Host`, `Metric`, `Dependency`）不得更改。Host 的 `kind` 仍是 `HEARTBEAT`，路径 slug 是 `host`。
 2. **禁止破坏数据语义**：
    - `ReportChart` 与 `MiniChart` 的 `connectNulls: false` 不可变更；
    - `ProblemView` 的 `l / o / g` 仅允许灰阶明度区分，禁止挂接状态颜色；
