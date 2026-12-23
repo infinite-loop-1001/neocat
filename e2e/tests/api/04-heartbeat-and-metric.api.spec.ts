@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { ingestTrees } from "../../helpers/ingest-client.js";
+import { stepCheck } from "../../helpers/step-evidence.js";
 import { waitUntil } from "../../helpers/poll.js";
 import {
   buildTree,
@@ -60,27 +61,31 @@ function sumCounts(points: MetricCountResponse["points"]): number {
 
 test.describe("04 Heartbeat & Metric Semantics", () => {
   test("Heartbeat 20 项 JVM 指标编目与非法指标拒绝（400）", async ({ request }) => {
-    const metricsRes = await request.get("/api/reports/heartbeat/metrics");
-    expect(metricsRes.status()).toBe(200);
-    const metrics = (await metricsRes.json()) as string[];
-    expect(metrics).toHaveLength(20);
-    expect(metrics).toEqual(
-      expect.arrayContaining([
-        "heap-used",
-        "heap-max",
-        "gc-count",
-        "gc-time",
-        "threads",
-        "metaspace-used",
-        "full-gc-count",
-        "full-gc-time",
-      ]),
-    );
+    await stepCheck("Host 指标编目返回 20 项，包含堆、GC 和线程", async () => {
+      const metricsRes = await request.get("/api/reports/heartbeat/metrics");
+      expect(metricsRes.status()).toBe(200);
+      const metrics = (await metricsRes.json()) as string[];
+      expect(metrics).toHaveLength(20);
+      expect(metrics).toEqual(
+        expect.arrayContaining([
+          "heap-used",
+          "heap-max",
+          "gc-count",
+          "gc-time",
+          "threads",
+          "metaspace-used",
+          "full-gc-count",
+          "full-gc-time",
+        ]),
+      );
+    });
 
-    const invalidRes = await request.get(
-      "/api/reports/heartbeat/instances?service=e2e-nonexistent&metric=invalid-jvm-key&range=RECENT_1H",
-    );
-    expect(invalidRes.status()).toBe(400);
+    await stepCheck("非法指标名返回 400", async () => {
+      const invalidRes = await request.get(
+        "/api/reports/heartbeat/instances?service=e2e-nonexistent&metric=invalid-jvm-key&range=RECENT_1H",
+      );
+      expect(invalidRes.status()).toBe(400);
+    });
   });
 
   test("Heartbeat 同分钟重复上报取最后观测值、多实例隔离、缺字段为 null 不补 0 且无环比", async ({
@@ -141,11 +146,13 @@ test.describe("04 Heartbeat & Metric Semantics", () => {
       }),
     ];
 
-    const ingestRes = await ingestTrees(request, trees);
-    expect(ingestRes.httpStatus).toBe(202);
-    expect(ingestRes.body.acceptedTrees).toBe(3);
+    await stepCheck("三次心跳上报都被接受", async () => {
+      const ingestRes = await ingestTrees(request, trees);
+      expect(ingestRes.httpStatus).toBe(202);
+      expect(ingestRes.body.acceptedTrees).toBe(3);
+    });
 
-    // 1. heap-used：inst-hb-1 必须为最后观测值 240_000_000（非求和 340M，非首次 100M）
+    await stepCheck("heap-used 取同分钟最后值，两个实例互不合并", async () => {
     const heapInstances = await waitUntil(
       async () => {
         const res = await request.get(
@@ -162,8 +169,9 @@ test.describe("04 Heartbeat & Metric Semantics", () => {
     );
 
     expect(heapInstances).toHaveLength(2);
+    });
 
-    // 2. full-gc-count：inst-hb-1 缺失字段必须为 null（绝不补 0），inst-hb-2 为 2
+    await stepCheck("没上报的 full-gc-count 保持 null，另一个实例是 2", async () => {
     const fullGcRes = await request.get(
       `/api/reports/heartbeat/instances?service=${encodeURIComponent(svc)}&metric=full-gc-count&range=RECENT_1H`,
     );
@@ -174,8 +182,9 @@ test.describe("04 Heartbeat & Metric Semantics", () => {
     expect(inst1FullGc).toBeDefined();
     expect(inst1FullGc!.value).toBeNull();
     expect(Number(inst2FullGc?.value)).toBe(2);
+    });
 
-    // 3. 心跳趋势按实例独立序列展示，不合并不同 JVM，且 mom 恒为 null
+    await stepCheck("趋势按实例分开，且不返回环比", async () => {
     const hbSeriesRes = await request.get(
       `/api/reports/heartbeat/series?service=${encodeURIComponent(svc)}&metric=heap-used&range=RECENT_1H`,
     );
@@ -195,6 +204,7 @@ test.describe("04 Heartbeat & Metric Semantics", () => {
       const genericSeries = (await genericMomRes.json()) as { mom: unknown };
       expect(genericSeries.mom).toBeNull();
     }
+    });
   });
 
   test("Metric 目录、标签候选、上报次数口径（非数值求和）及 OR/AND/零匹配/异常边界", async ({
@@ -231,11 +241,13 @@ test.describe("04 Heartbeat & Metric Semantics", () => {
       }),
     );
 
-    const ingestRes = await ingestTrees(request, trees);
-    expect(ingestRes.httpStatus).toBe(202);
-    expect(ingestRes.body.acceptedTrees).toBe(6);
+    await stepCheck("6 次 Metric 观测都被接受", async () => {
+      const ingestRes = await ingestTrees(request, trees);
+      expect(ingestRes.httpStatus).toBe(202);
+      expect(ingestRes.body.acceptedTrees).toBe(6);
+    });
 
-    // 1. 轮询指标目录出现 order.created
+    await stepCheck("目录里出现 order.created", async () => {
     await waitUntil(
       async () => {
         const res = await request.get(
@@ -247,8 +259,9 @@ test.describe("04 Heartbeat & Metric Semantics", () => {
       (rows) => rows.some((r) => r.name === metricName),
       { description: `metric catalog ${metricName} for ${svc}` },
     );
+    });
 
-    // 2. 校验标签候选
+    await stepCheck("标签候选包含 channel 与 region", async () => {
     const labelsRes = await request.get(
       `/api/reports/metric/labels?service=${encodeURIComponent(svc)}&metric=${encodeURIComponent(metricName)}&range=RECENT_1H`,
     );
@@ -257,8 +270,9 @@ test.describe("04 Heartbeat & Metric Semantics", () => {
     const byKey = new Map(labels.map((l) => [l.key, l.values]));
     expect(byKey.get("channel")).toEqual(expect.arrayContaining(["app", "web"]));
     expect(byKey.get("region")).toEqual(expect.arrayContaining(["cn", "us"]));
+    });
 
-    // 3. 无筛选总次数 === 6（观测次数，非数值总和 2699）
+    await stepCheck("无筛选时按上报次数计为 6，而不是数值之和", async () => {
     const totalCount = await waitUntil(
       async () => {
         const res = await request.get(
@@ -271,32 +285,36 @@ test.describe("04 Heartbeat & Metric Semantics", () => {
       { description: `metric count total=6 for ${svc}` },
     );
     expect(sumCounts(totalCount.points)).toBe(6);
+    });
 
-    // 4. 同键多值 OR：channel in [app, web] => 6
+    await stepCheck("同键多值 OR：channel 为 app 或 web 时次数是 6", async () => {
     const orFilter = encodeURIComponent(JSON.stringify({ channel: ["app", "web"] }));
     const orRes = await request.get(
       `/api/reports/metric/count?service=${encodeURIComponent(svc)}&metric=${encodeURIComponent(metricName)}&range=RECENT_1H&filters=${orFilter}`,
     );
     expect(orRes.status()).toBe(200);
     expect(sumCounts(((await orRes.json()) as MetricCountResponse).points)).toBe(6);
+    });
 
-    // 5. 单键筛选：channel=app => 3
+    await stepCheck("channel=app 的次数是 3", async () => {
     const singleFilter = encodeURIComponent(JSON.stringify({ channel: ["app"] }));
     const singleRes = await request.get(
       `/api/reports/metric/count?service=${encodeURIComponent(svc)}&metric=${encodeURIComponent(metricName)}&range=RECENT_1H&filters=${singleFilter}`,
     );
     expect(singleRes.status()).toBe(200);
     expect(sumCounts(((await singleRes.json()) as MetricCountResponse).points)).toBe(3);
+    });
 
-    // 6. 不同键 AND：channel=app AND region=cn => 2
+    await stepCheck("channel=app 且 region=cn 的次数是 2", async () => {
     const andFilter = encodeURIComponent(JSON.stringify({ channel: ["app"], region: ["cn"] }));
     const andRes = await request.get(
       `/api/reports/metric/count?service=${encodeURIComponent(svc)}&metric=${encodeURIComponent(metricName)}&range=RECENT_1H&filters=${andFilter}`,
     );
     expect(andRes.status()).toBe(200);
     expect(sumCounts(((await andRes.json()) as MetricCountResponse).points)).toBe(2);
+    });
 
-    // 7. 确认无匹配：channel=miniapp => 总计 0（含 ZERO 质量点）
+    await stepCheck("channel=miniapp 次数为 0，并带 ZERO 质量点", async () => {
     const zeroFilter = encodeURIComponent(JSON.stringify({ channel: ["miniapp"] }));
     const zeroRes = await request.get(
       `/api/reports/metric/count?service=${encodeURIComponent(svc)}&metric=${encodeURIComponent(metricName)}&range=RECENT_1H&filters=${zeroFilter}`,
@@ -305,17 +323,20 @@ test.describe("04 Heartbeat & Metric Semantics", () => {
     const zeroData = (await zeroRes.json()) as MetricCountResponse;
     expect(sumCounts(zeroData.points)).toBe(0);
     expect(zeroData.points.some((p) => p.quality === "ZERO" && p.value === 0)).toBe(true);
+    });
 
-    // 8. 非法 filters JSON → 400
+    await stepCheck("非法 filters JSON 返回 400", async () => {
     const badFilterRes = await request.get(
       `/api/reports/metric/count?service=${encodeURIComponent(svc)}&metric=${encodeURIComponent(metricName)}&range=RECENT_1H&filters=%7Bbroken`,
     );
     expect(badFilterRes.status()).toBe(400);
+    });
 
-    // 9. 不存在的指标名 → 404
+    await stepCheck("不存在的指标名返回 404", async () => {
     const missingMetricRes = await request.get(
       `/api/reports/metric/count?service=${encodeURIComponent(svc)}&metric=nonexistent.metric.xyz&range=RECENT_1H`,
     );
     expect(missingMetricRes.status()).toBe(404);
+    });
   });
 });

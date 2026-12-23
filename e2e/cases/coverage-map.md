@@ -8,15 +8,15 @@
 
 - 套件支持在 `sbx` 沙箱内直接执行自动化测试（无头 Chromium + Playwright），避免测试依赖与浏览器产物污染宿主机环境。
 - 业务后端与前端服务运行在宿主机（后端通过 IDEA MCP 启动/重启）；沙箱内禁止直接执行 `java`、`mvn` 或在 `front/` 主目录执行 `npm install`。
-- 沙箱内执行时，将 `NEOCAT_API_BASE_URL` 与 `NEOCAT_UI_BASE_URL` 统一指向 `http://host.docker.internal:<宿主机端口>`（宿主机直跑时沿用 `http://127.0.0.1:<端口>`）。
+- 服务地址由 `e2e/helpers/e2e-config.ts` 的 `E2eConfig` 解析。`NEOCAT_TARGET=auto`（默认）时，`IS_SANDBOX=1`、`/.dockerenv`、`/run/.containerenv` 或 cgroup 显示容器则使用 `http://host.docker.internal:<端口>`，否则使用 `http://127.0.0.1:<端口>`。端口默认 API `8080`、UI `5173`，可用 `NEOCAT_API_PORT` / `NEOCAT_UI_PORT` 覆盖。显式设置 `NEOCAT_API_BASE_URL` / `NEOCAT_UI_BASE_URL` 时使用该完整地址。
 - 如需安装测试脚本依赖或浏览器二进制，仅允许在独立的 `e2e/` 目录中操作。
 
 ## 覆盖分层说明
 
 | 分层标签 | 含义 |
 |---|---|
-| `Phase 1 · API` | 已落地在 `e2e/tests/api/01~05` 或 `auth.setup.ts`，无浏览器高并发验证真实后端 + MySQL/ClickHouse |
-| `Phase 1 · UI` | 已落地在 `e2e/tests/ui/smoke.ui.spec.ts`，无头 Chromium 轻量冒烟 |
+| `Phase 1 · API` | 已落地在 `e2e/tests/api/01~05` 或 `auth.setup.ts`。每个检查步骤用 `stepCheck` 标出，并通过后把步骤名记入 HTML 报告。接口用例没有页面，不截图 |
+| `Phase 1 · UI` | 已落地在 `e2e/tests/ui/smoke.ui.spec.ts` 与 `reports.ui.spec.ts`。每个界面步骤用 `stepShot` 标注，并把该步结束后的整页截图挂到 HTML 报告；造数步骤用 `stepRecord` 挂上 JSON 结果 |
 | `Phase 2 · API` | 规划在 Phase 2 补充（`06-dashboard-and-alert`、`07-auth-and-org-rbac`、`08-platform-config.serial`、可选 Java SDK 烟测） |
 | `Offline Unit` | 已有后端 Spock / 前端脚本离线单测覆盖核心算法，真实中间件侧按需人工抽检 |
 | `Manual-Isolated` | 涉及时间跨小时/跨日滚动、7 天留存过期、队列打满/中间件故障、真实外发通知或窄屏触屏人工验收，不纳入常规并发 E2E |
@@ -112,21 +112,21 @@
 | R04 | 当前小时与完整历史小时 QPS | `Phase 1 · API`（当前小时）+ `Manual-Isolated` | 完整历史小时需跨整点数据 |
 | R05 | 机器 Top N、other 与手动选择 | `Phase 1 · API`（实例筛选）+ `Offline Unit` | `02-transaction-stats.api.spec.ts` 覆盖 `instances=` 隔离；高基数 Top N 归压测/单测 |
 | R06 | 最近 30 条取样与筛选一致性 | `Phase 1 · API` | `02-transaction-stats.api.spec.ts`（35 条上报 → 严格最新 30 条降序） |
-| R07 | Event 统计与不适用项 | `Phase 1 · API` | `03-event-and-problem.api.spec.ts`（全部耗时与分位恒为 `null`） |
-| R08 | Problem 五类、重叠与名称聚合 | `Phase 1 · API` | `03-event-and-problem.api.spec.ts` |
+| R07 | Event 统计与不适用项 | `Phase 1 · API` + `Phase 1 · UI` | `03-event-and-problem.api.spec.ts`（全部耗时与分位恒为 `null`）、`reports.ui.spec.ts`（Type/Name/趋势，页面无耗时列） |
+| R08 | Problem 五类、重叠与名称聚合 | `Phase 1 · API` + `Phase 1 · UI` | `03-event-and-problem.api.spec.ts`；`reports.ui.spec.ts` 覆盖 exception 与 long-url 的次数和下钻 |
 | R09 | 慢阈值等值边界与历史筛选 | `Phase 1 · API`（等值边界）+ `Phase 2 · API` | `03-event-and-problem.api.spec.ts` 验证 `threshold - 1 / threshold / threshold + 1` |
 | R10 | 固定周期与快捷范围粒度 | `Phase 1 · API`（`RECENT_1H` + `bucket=60`）+ `Offline Unit` | 其余自然周期由 `TimeBucketResolver` 单测覆盖 |
 | R11 | 桶边界、部分覆盖与实时刷新 | `Phase 1 · API` | `02-transaction-stats.api.spec.ts`（左闭右开连续桶） |
 | R12 | 零值、缺数与未来时间 | `Phase 1 · API` | `02`（`NO_DATA` 为 `null`）、`04`（Metric `ZERO` 为 `0`、Heartbeat 缺字段为 `null`） |
 | R13 | 日/周/月环比与分位重算 | `Offline Unit` + `Manual-Isolated` | 需跨 1/7/30 天历史数据，单测已覆盖 |
-| R14 | Heartbeat 实例隔离与 Top N | `Phase 1 · API` | `04-heartbeat-and-metric.api.spec.ts`（同分钟最后值、多实例不合并、无环比） |
+| R14 | Heartbeat 实例隔离与 Top N | `Phase 1 · API` + `Phase 1 · UI` | `04-heartbeat-and-metric.api.spec.ts`（同分钟最后值、多实例不合并、无环比）；`reports.ui.spec.ts` 在 Host 页按实例看堆内存与线程。页面叫 Host，路径 `/host`，接口仍是 `/api/reports/heartbeat` |
 | R15 | Heartbeat 缺字段、累计值与指标说明 | `Phase 1 · API` | `04-heartbeat-and-metric.api.spec.ts`（20 项编目、`full-gc-count` 缺字段为 `null`） |
-| R16 | Metric 总览 count 与详情导航 | `Phase 1 · API` | `04-heartbeat-and-metric.api.spec.ts`（观测次数非值求和） |
+| R16 | Metric 总览 count 与详情导航 | `Phase 1 · API` + `Phase 1 · UI` | `04-heartbeat-and-metric.api.spec.ts`（观测次数非值求和）；`reports.ui.spec.ts` 从总览进入详情并筛选 `channel=app` |
 | R17 | Metric 标签规范化、OR/AND 与清空 | `Phase 1 · API` | `04-heartbeat-and-metric.api.spec.ts`（同键 OR、跨键 AND、零匹配、400/404 边界） |
 | R18 | Metric Top1000 与 other | `Offline Unit` + `Manual-Isolated` | 需超过 1000 组标签组合，单测与隔离压测覆盖 |
 | R19 | Metric 跨小时重排与不可还原缺口 | `Offline Unit` + `Manual-Isolated` | 需跨整点小时与 `MERGED_OTHER` 条件 |
 | R20 | Metric 数值统计与环比 | `Offline Unit` + `Manual-Isolated` | 需跨日历史数据，单测覆盖 |
-| R21 | 依赖上下游方向与汇总 | `Phase 1 · API` | `05-trace-and-dependency.api.spec.ts` |
+| R21 | 依赖上下游方向与汇总 | `Phase 1 · API` + `Phase 1 · UI` | `05-trace-and-dependency.api.spec.ts`；`reports.ui.spec.ts` 核对下游 Calls=2、Fail%=50.00% |
 | R22 | 下游缺失不影响依赖统计 | `Phase 1 · API` | `05-trace-and-dependency.api.spec.ts`（10 调 7 回仍统计 `calls=10`） |
 
 ---

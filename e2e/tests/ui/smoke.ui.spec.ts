@@ -1,5 +1,6 @@
-import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
+import { expect, test, type APIRequestContext } from "@playwright/test";
 import { ingestTrees } from "../../helpers/ingest-client.js";
+import { attachPageHealthGuards } from "../../helpers/page-health.js";
 import { waitUntil } from "../../helpers/poll.js";
 import {
   buildTree,
@@ -9,35 +10,12 @@ import {
   txNode,
   uniqueService,
 } from "../../helpers/proto.js";
+import { stepRecord, stepShot } from "../../helpers/step-evidence.js";
 import { ensureSafeCurrentHourWindow, safeCurrentHourTimestamps } from "../../helpers/time.js";
+import { e2eConfig } from "../../helpers/e2e-config.js";
 import { SUPER_AUTH_FILE } from "../../playwright.config.js";
 
-const API_BASE_URL = process.env.NEOCAT_API_BASE_URL || "http://127.0.0.1:8080";
-
-interface PageHealthTracker {
-  assertHealthy: () => void;
-}
-
-function attachPageHealthGuards(page: Page): PageHealthTracker {
-  const pageErrors: string[] = [];
-  const serverErrors: string[] = [];
-
-  page.on("pageerror", (err) => {
-    pageErrors.push(err.message);
-  });
-  page.on("response", (res) => {
-    if (res.status() >= 500) {
-      serverErrors.push(`${res.status()} ${res.url()}`);
-    }
-  });
-
-  return {
-    assertHealthy() {
-      expect(pageErrors, `页面出现未捕获 JS 异常: ${pageErrors.join("; ")}`).toEqual([]);
-      expect(serverErrors, `页面触发 >= 500 服务端错误: ${serverErrors.join("; ")}`).toEqual([]);
-    },
-  };
-}
+const API_BASE_URL = e2eConfig.apiBaseUrl;
 
 test.describe("UI Smoke (Headless Chromium)", () => {
   let apiRequest: APIRequestContext;
@@ -53,188 +31,204 @@ test.describe("UI Smoke (Headless Chromium)", () => {
     await apiRequest.dispose();
   });
 
-  test("1. /services 服务列表正常渲染且无未捕获异常或 5xx", async ({ page }) => {
+  test("1. /services Services 标题正常渲染且无未捕获异常或 5xx", async ({ page }) => {
     const health = attachPageHealthGuards(page);
 
-    await page.goto("/services");
-    await expect(page.getByRole("heading", { name: "服务列表" })).toBeVisible();
-    await expect(page.locator("table.data-table")).toBeVisible();
+    await stepShot(page, "打开服务目录，Services 标题和表格可见", async () => {
+      await page.goto("/services");
+      await expect(page.getByRole("heading", { name: "Services" })).toBeVisible();
+      await expect(page.locator("table.data-table")).toBeVisible();
+    });
 
-    health.assertHealthy();
+    await stepShot(page, "确认服务目录没有未捕获异常或 5xx", async () => {
+      health.assertHealthy();
+    });
   });
 
   test("2. /admin/platform 慢阈值与 4 通知通道渲染正常且敏感字段不回显明文", async ({ page }) => {
     const health = attachPageHealthGuards(page);
 
-    await page.goto("/admin/platform");
-    await expect(page.getByRole("heading", { name: "平台配置" })).toBeVisible();
+    await stepShot(page, "打开平台配置页", async () => {
+      await page.goto("/admin/platform");
+      await expect(page.getByRole("heading", { name: "平台配置" })).toBeVisible();
+    });
 
-    // 慢阈值四个输入框正常加载
-    for (const id of ["#slowUrl", "#slowSql", "#slowCall", "#slowCache"]) {
-      const input = page.locator(id);
-      await expect(input).toBeVisible();
-      await expect(input).not.toHaveValue("");
-    }
+    await stepShot(page, "四个慢阈值输入框已加载且不为空", async () => {
+      for (const id of ["#slowUrl", "#slowSql", "#slowCall", "#slowCache"]) {
+        const input = page.locator(id);
+        await expect(input).toBeVisible();
+        await expect(input).not.toHaveValue("");
+      }
+    });
 
-    // 四个平台级通知通道卡片全部渲染
-    await expect(page.getByText("飞书（群机器人）")).toBeVisible();
-    await expect(page.getByText("钉钉（群机器人）")).toBeVisible();
-    await expect(page.getByText("Telegram（Bot）")).toBeVisible();
-    await expect(page.getByText("邮件（SMTP）")).toBeVisible();
+    await stepShot(page, "四个通知通道卡片都在页面上", async () => {
+      await expect(page.getByText("飞书（群机器人）")).toBeVisible();
+      await expect(page.getByText("钉钉（群机器人）")).toBeVisible();
+      await expect(page.getByText("Telegram（Bot）")).toBeVisible();
+      await expect(page.getByText("邮件（SMTP）")).toBeVisible();
+    });
 
-    // 密钥类输入框保持 password 类型且不回显明文
-    for (const secretId of [
-      "#feishuWebhook",
-      "#feishuSecret",
-      "#dingtalkWebhook",
-      "#dingtalkSecret",
-      "#tgToken",
-      "#smtpPass",
-    ]) {
-      const secretInput = page.locator(secretId);
-      await expect(secretInput).toHaveAttribute("type", "password");
-      await expect(secretInput).toHaveValue("");
-    }
+    await stepShot(page, "密钥输入框是 password 且不回显明文", async () => {
+      for (const secretId of [
+        "#feishuWebhook",
+        "#feishuSecret",
+        "#dingtalkWebhook",
+        "#dingtalkSecret",
+        "#tgToken",
+        "#smtpPass",
+      ]) {
+        const secretInput = page.locator(secretId);
+        await expect(secretInput).toHaveAttribute("type", "password");
+        await expect(secretInput).toHaveValue("");
+      }
+    });
 
-    health.assertHealthy();
+    await stepShot(page, "确认平台配置页没有未捕获异常或 5xx", async () => {
+      health.assertHealthy();
+    });
   });
 
   test("3. API 造数后访问 /svc/<svc>/transaction 并下钻至 Name 与 Series", async ({ page }) => {
     const health = attachPageHealthGuards(page);
-    await ensureSafeCurrentHourWindow();
+    const seeded = await stepRecord("上报 3 条 URL Transaction，并等待 Type 聚合为 3", async () => {
+      await ensureSafeCurrentHourWindow();
+      const svc = uniqueService("ui-tx");
+      const txName = "/e2e/ui-smoke";
+      const ts = safeCurrentHourTimestamps(3, 50);
+      const ingestRes = await ingestTrees(
+        apiRequest,
+        ts.map((t, idx) =>
+          buildTree({
+            serviceName: svc,
+            instanceId: "ui-inst-1",
+            nodes: [txNode({ category: "URL", name: txName, timestamp: t, durationMs: 30 + idx * 10 })],
+          }),
+        ),
+      );
+      expect(ingestRes.httpStatus).toBe(202);
+      await waitUntil(
+        async () => {
+          const res = await apiRequest.get(
+            `/api/reports/transaction/types?service=${encodeURIComponent(svc)}&range=RECENT_1H`,
+          );
+          return (await res.json()) as Array<{ type: string; total: number }>;
+        },
+        (rows) => rows.some((r) => r.type === "URL" && r.total === 3),
+        { description: `UI smoke seed ${svc}` },
+      );
+      return { svc, txName, acceptedTrees: ingestRes.body.acceptedTrees };
+    });
 
-    const svc = uniqueService("ui-tx");
-    const txName = "/e2e/ui-smoke";
-    const ts = safeCurrentHourTimestamps(3, 50);
+    await stepShot(page, "打开 Transaction Type 页，能看到 URL", async () => {
+      await page.goto(`/svc/${encodeURIComponent(seeded.svc)}/transaction`);
+      await expect(page.getByRole("heading", { name: "Transaction · Type" })).toBeVisible();
+      await expect(page.getByRole("link", { name: "查看 URL" })).toBeVisible();
+    });
 
-    const ingestRes = await ingestTrees(
-      apiRequest,
-      ts.map((t, idx) =>
-        buildTree({
-          serviceName: svc,
-          instanceId: "ui-inst-1",
-          nodes: [txNode({ category: "URL", name: txName, timestamp: t, durationMs: 30 + idx * 10 })],
-        }),
-      ),
-    );
-    expect(ingestRes.httpStatus).toBe(202);
+    await stepShot(page, "下钻到 URL 的 Name 列表", async () => {
+      await page.getByRole("link", { name: "查看 URL" }).click();
+      await expect(page).toHaveURL(new RegExp(`/svc/${seeded.svc}/transaction/URL`));
+      await expect(page.getByRole("heading", { name: "Transaction · URL" })).toBeVisible();
+      await expect(page.getByRole("link", { name: `查看 ${seeded.txName} 趋势` })).toBeVisible();
+    });
 
-    // 等待后端聚合完成后再打开页面，避免前端首屏撞上异步延迟
-    await waitUntil(
-      async () => {
-        const res = await apiRequest.get(
-          `/api/reports/transaction/types?service=${encodeURIComponent(svc)}&range=RECENT_1H`,
-        );
-        return (await res.json()) as Array<{ type: string; total: number }>;
-      },
-      (rows) => rows.some((r) => r.type === "URL" && r.total === 3),
-      { description: `UI smoke seed ${svc}` },
-    );
+    await stepShot(page, "下钻到调用取样，消息树入口可见", async () => {
+      await page.getByRole("link", { name: `查看 ${seeded.txName} 趋势` }).click();
+      await expect(page.getByRole("heading", { name: "调用取样" })).toBeVisible();
+      await expect(page.getByRole("button", { name: "查看消息树" }).first()).toBeVisible();
+    });
 
-    // Type 层
-    await page.goto(`/svc/${encodeURIComponent(svc)}/transaction`);
-    await expect(page.getByRole("heading", { name: "Transaction · Type" })).toBeVisible();
-    const urlRow = page.getByRole("link", { name: "查看 URL" });
-    await expect(urlRow).toBeVisible();
-
-    // 下钻到 Name 层
-    await urlRow.click();
-    await expect(page).toHaveURL(new RegExp(`/svc/${svc}/transaction/URL`));
-    await expect(page.getByRole("heading", { name: "Transaction · URL · Name" })).toBeVisible();
-    const nameRow = page.getByRole("link", { name: `查看 ${txName} 趋势` });
-    await expect(nameRow).toBeVisible();
-
-    // 下钻到 Series 层并验证取样表加载
-    await nameRow.click();
-    await expect(page.getByRole("heading", { name: "调用取样" })).toBeVisible();
-    await expect(page.getByRole("button", { name: "查看消息树" }).first()).toBeVisible();
-
-    health.assertHealthy();
+    await stepShot(page, "确认 Transaction 下钻没有未捕获异常或 5xx", async () => {
+      health.assertHealthy();
+    });
   });
 
   test("4. API 造数双树验证 /message-trees 上游跳转与 /trace 跨服务树渲染", async ({ page }) => {
     const health = attachPageHealthGuards(page);
-    await ensureSafeCurrentHourWindow();
+    const seeded = await stepRecord("上报上下游两棵 MessageTree，并等待单树与 Trace 可查询", async () => {
+      await ensureSafeCurrentHourWindow();
+      const svcUp = uniqueService("ui-up");
+      const svcDown = uniqueService("ui-down");
+      const [ts] = safeCurrentHourTimestamps(1);
+      const traceId = randomTraceId();
+      const upRootId = randomNodeId();
+      const callNodeId = randomNodeId();
+      const downRootId = randomNodeId();
+      const upMsgId = messageIdOf(traceId, upRootId);
+      const downMsgId = messageIdOf(traceId, downRootId);
 
-    const svcUp = uniqueService("ui-up");
-    const svcDown = uniqueService("ui-down");
-    const [ts] = safeCurrentHourTimestamps(1);
+      const ingestRes = await ingestTrees(apiRequest, [
+        buildTree({
+          serviceName: svcUp,
+          instanceId: "up-ui-1",
+          traceId,
+          messageId: upMsgId,
+          nodes: [
+            txNode({ nodeId: upRootId, category: "URL", name: "/ui/entry", timestamp: ts, durationMs: 90 }),
+            txNode({
+              nodeId: callNodeId,
+              parentNodeId: upRootId,
+              category: "CALL",
+              name: "HTTP /ui/downstream",
+              timestamp: ts + 10,
+              durationMs: 60,
+              remoteCall: { downstreamService: svcDown, callType: "HTTP", status: "0" },
+            }),
+          ],
+        }),
+        buildTree({
+          serviceName: svcDown,
+          instanceId: "down-ui-1",
+          traceId,
+          messageId: downMsgId,
+          parentMessageId: upMsgId,
+          callerNodeId: callNodeId,
+          nodes: [
+            txNode({ nodeId: downRootId, category: "URL", name: "/ui/downstream", timestamp: ts + 15, durationMs: 45 }),
+          ],
+        }),
+      ]);
+      expect(ingestRes.httpStatus).toBe(202);
 
-    const traceId = randomTraceId();
-    const upRootId = randomNodeId();
-    const callNodeId = randomNodeId();
-    const downRootId = randomNodeId();
-    const upMsgId = messageIdOf(traceId, upRootId);
-    const downMsgId = messageIdOf(traceId, downRootId);
+      await waitUntil(
+        async () => {
+          const [mtRes, trRes] = await Promise.all([
+            apiRequest.get(`/api/message-trees/${encodeURIComponent(downMsgId)}`),
+            apiRequest.get(`/api/traces/${encodeURIComponent(traceId)}`),
+          ]);
+          return mtRes.status() === 200 && trRes.status() === 200;
+        },
+        (ready) => ready,
+        { description: `UI smoke message-tree & trace ${traceId}` },
+      );
+      return { svcUp, svcDown, traceId, upMsgId, downMsgId };
+    });
 
-    const ingestRes = await ingestTrees(apiRequest, [
-      buildTree({
-        serviceName: svcUp,
-        instanceId: "up-ui-1",
-        traceId,
-        messageId: upMsgId,
-        nodes: [
-          txNode({ nodeId: upRootId, category: "URL", name: "/ui/entry", timestamp: ts, durationMs: 90 }),
-          txNode({
-            nodeId: callNodeId,
-            parentNodeId: upRootId,
-            category: "CALL",
-            name: "HTTP /ui/downstream",
-            timestamp: ts + 10,
-            durationMs: 60,
-            remoteCall: { downstreamService: svcDown, callType: "HTTP", status: "0" },
-          }),
-        ],
-      }),
-      buildTree({
-        serviceName: svcDown,
-        instanceId: "down-ui-1",
-        traceId,
-        messageId: downMsgId,
-        parentMessageId: upMsgId,
-        callerNodeId: callNodeId,
-        nodes: [
-          txNode({ nodeId: downRootId, category: "URL", name: "/ui/downstream", timestamp: ts + 15, durationMs: 45 }),
-        ],
-      }),
-    ]);
-    expect(ingestRes.httpStatus).toBe(202);
+    await stepShot(page, "打开下游 MessageTree，上游链接可见", async () => {
+      await page.goto(`/message-trees/${encodeURIComponent(seeded.downMsgId)}`);
+      await expect(page.getByRole("heading", { name: "MessageTree" })).toBeVisible();
+      await expect(page.getByText(seeded.svcDown).first()).toBeVisible();
+      await expect(page.getByRole("link", { name: "← 上游 MessageTree" })).toBeVisible();
+    });
 
-    await waitUntil(
-      async () => {
-        const [mtRes, trRes] = await Promise.all([
-          apiRequest.get(`/api/message-trees/${encodeURIComponent(downMsgId)}`),
-          apiRequest.get(`/api/traces/${encodeURIComponent(traceId)}`),
-        ]);
-        return mtRes.status() === 200 && trRes.status() === 200;
-      },
-      (ready) => ready,
-      { description: `UI smoke message-tree & trace ${traceId}` },
-    );
+    await stepShot(page, "跳到上游 MessageTree", async () => {
+      await page.getByRole("link", { name: "← 上游 MessageTree" }).click();
+      await expect(page).toHaveURL(new RegExp(`/message-trees/${seeded.upMsgId}`));
+      await expect(page.getByText(seeded.svcUp).first()).toBeVisible();
+      await expect(page.getByRole("link", { name: "查看完整跨服务 Trace →" })).toBeVisible();
+    });
 
-    // 打开下游单服务 MessageTree，校验「← 上游 MessageTree」跳转
-    await page.goto(`/message-trees/${encodeURIComponent(downMsgId)}`);
-    await expect(page.getByRole("heading", { name: "MessageTree" })).toBeVisible();
-    await expect(page.getByText(svcDown).first()).toBeVisible();
+    await stepShot(page, "打开跨服务 Trace，两棵树都在", async () => {
+      await page.getByRole("link", { name: "查看完整跨服务 Trace →" }).click();
+      await expect(page).toHaveURL(new RegExp(`/trace/${seeded.traceId}`));
+      await expect(page.getByRole("heading", { name: "Trace 查询" })).toBeVisible();
+      await expect(page.getByText("2 服务 · 2 棵树")).toBeVisible();
+      await expect(page.getByText(seeded.svcUp).first()).toBeVisible();
+      await expect(page.getByText(seeded.svcDown).first()).toBeVisible();
+    });
 
-    const parentLink = page.getByRole("link", { name: "← 上游 MessageTree" });
-    await expect(parentLink).toBeVisible();
-    await parentLink.click();
-
-    await expect(page).toHaveURL(new RegExp(`/message-trees/${upMsgId}`));
-    await expect(page.getByText(svcUp).first()).toBeVisible();
-
-    // 点击「查看完整跨服务 Trace →」跳转跨服务 Trace 视图
-    const fullTraceLink = page.getByRole("link", { name: "查看完整跨服务 Trace →" });
-    await expect(fullTraceLink).toBeVisible();
-    await fullTraceLink.click();
-
-    await expect(page).toHaveURL(new RegExp(`/trace/${traceId}`));
-    await expect(page.getByRole("heading", { name: "Trace 查询" })).toBeVisible();
-    await expect(page.getByText("2 服务 · 2 棵树")).toBeVisible();
-    await expect(page.getByText(svcUp).first()).toBeVisible();
-    await expect(page.getByText(svcDown).first()).toBeVisible();
-
-    health.assertHealthy();
+    await stepShot(page, "确认消息树与 Trace 没有未捕获异常或 5xx", async () => {
+      health.assertHealthy();
+    });
   });
 });

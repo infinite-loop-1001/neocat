@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { expect, test as setup } from "@playwright/test";
+import { e2eConfig } from "../helpers/e2e-config.js";
 import { SUPER_AUTH_FILE } from "../playwright.config.js";
 
 interface InitStatusResponse {
@@ -37,11 +38,11 @@ interface StorageStateJson {
   origins: Array<unknown>;
 }
 
-const SUPER_USER = process.env.NEOCAT_SUPER_USER || "admin";
-const SUPER_PASS = process.env.NEOCAT_SUPER_PASS || "Admin123456!";
-const TIMEZONE = process.env.NEOCAT_TIMEZONE || "Asia/Shanghai";
-const API_BASE_URL = process.env.NEOCAT_API_BASE_URL || "http://127.0.0.1:8080";
-const UI_BASE_URL = process.env.NEOCAT_UI_BASE_URL || "http://127.0.0.1:5173";
+const SUPER_USER = e2eConfig.superUser;
+const SUPER_PASS = e2eConfig.superPass;
+const TIMEZONE = e2eConfig.timezone;
+const API_BASE_URL = e2eConfig.apiBaseUrl;
+const UI_BASE_URL = e2eConfig.uiBaseUrl;
 
 setup("authenticate as super admin (idempotent bootstrap)", async ({ request }) => {
   const statusRes = await request.get("/api/platform/init-status");

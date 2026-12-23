@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { ingestTrees } from "../../helpers/ingest-client.js";
+import { stepCheck } from "../../helpers/step-evidence.js";
 import { waitUntil } from "../../helpers/poll.js";
 import {
   buildTree,
@@ -151,11 +152,13 @@ test.describe("05 Trace Assembly & Dependency Graph", () => {
       }
     }
 
-    const res = await ingestTrees(request, trees);
-    expect(res.httpStatus).toBe(202);
-    expect(res.body.acceptedTrees).toBe(17);
+    await stepCheck("17 棵树都被接受", async () => {
+      const res = await ingestTrees(request, trees);
+      expect(res.httpStatus).toBe(202);
+      expect(res.body.acceptedTrees).toBe(17);
+    });
 
-    // 校验上游服务的下游依赖列表
+    await stepCheck("下游依赖 calls=10、failureRate=0.2，缺 3 棵树也不丢边", async () => {
     const downstreamRows = await waitUntil(
       async () => {
         const r = await request.get(
@@ -173,8 +176,9 @@ test.describe("05 Trace Assembly & Dependency Graph", () => {
     expect(Number(downEdge.failureRate)).toBeCloseTo(0.2, 5);
     expect(Number(downEdge.avg)).toBeCloseTo(40, 3);
     expect(downEdge.tp99).not.toBeNull();
+    });
 
-    // 校验下游服务的上游依赖列表
+    await stepCheck("上游依赖同样是 calls=10、failureRate=0.2", async () => {
     const upstreamRows = await waitUntil(
       async () => {
         const r = await request.get(
@@ -190,6 +194,7 @@ test.describe("05 Trace Assembly & Dependency Graph", () => {
     const upEdge = upstreamRows.find((r) => r.peer === svcUp)!;
     expect(upEdge.calls).toBe(10);
     expect(Number(upEdge.failureRate)).toBeCloseTo(0.2, 5);
+    });
   });
 
   test("单服务 MessageTree 隔离、parentMessageId 回显与三跳 A -> B -> C Trace 组装及 messageId 反查", async ({
@@ -266,11 +271,13 @@ test.describe("05 Trace Assembly & Dependency Graph", () => {
       ],
     });
 
-    const ingestRes = await ingestTrees(request, [treeA, treeB, treeC]);
-    expect(ingestRes.httpStatus).toBe(202);
-    expect(ingestRes.body.acceptedTrees).toBe(3);
+    await stepCheck("A、B、C 三棵树都被接受", async () => {
+      const ingestRes = await ingestTrees(request, [treeA, treeB, treeC]);
+      expect(ingestRes.httpStatus).toBe(202);
+      expect(ingestRes.body.acceptedTrees).toBe(3);
+    });
 
-    // 1. 单服务 MessageTree 隔离：只返回 B 的本地节点，并持久化回显 parentMessageId / callerNodeId
+    await stepCheck("B 的 MessageTree 只含本地节点，并回显 parentMessageId", async () => {
     const treeBView = await waitUntil(
       async () => {
         const r = await request.get(`/api/message-trees/${encodeURIComponent(msgB)}`);
@@ -289,8 +296,9 @@ test.describe("05 Trace Assembly & Dependency Graph", () => {
     expect(treeBView.callerNodeId).toBe(aCallId);
     expect(treeBView.service).toBe(svcB);
     expect(treeBView.nodes.map((n) => n.nodeId).sort()).toEqual([bRootId, bCallId].sort());
+    });
 
-    // 2. 按 traceId 组合三跳跨服务树 A -> B -> C
+    await stepCheck("按 traceId 组装出 A 到 B 到 C", async () => {
     const assembled = await waitUntil(
       async () => {
         const r = await request.get(`/api/traces/${encodeURIComponent(traceId)}`);
@@ -321,8 +329,9 @@ test.describe("05 Trace Assembly & Dependency Graph", () => {
     expect(cRootUnderB).toBeDefined();
     expect(cRootUnderB!.treeRoot).toBe(true);
     expect(cRootUnderB!.children.some((c) => c.nodeId === cSqlId)).toBe(true);
+    });
 
-    // 3. 按任意服务的 messageId 反查整条 Trace 并记录 focusMessageId
+    await stepCheck("用 C 的 messageId 反查整条 Trace，并记下 focusMessageId", async () => {
     const byMsgRes = await request.get(`/api/traces/${encodeURIComponent(msgC)}`);
     expect(byMsgRes.status()).toBe(200);
     const byMsg = (await byMsgRes.json()) as TraceResponse;
@@ -330,6 +339,7 @@ test.describe("05 Trace Assembly & Dependency Graph", () => {
     expect(byMsg.focusMessageId).toBe(msgC);
     expect(findTraceNode(byMsg.roots, (n) => n.messageId === msgA)).toBeDefined();
     expect(findTraceNode(byMsg.roots, (n) => n.messageId === msgC)).toBeDefined();
+    });
   });
 
   test("同 callerNodeId 冲突按 (parentMessageId, callerNodeId) 精确挂载、MISSING 占位与无 parentMessageId 兼容兜底", async ({
@@ -431,6 +441,7 @@ test.describe("05 Trace Assembly & Dependency Graph", () => {
       { description: `colliding callerNodeId trace ${traceId}` },
     );
 
+    await stepCheck("相同 callerNodeId 时 C 挂在 B 下，缺失下游生成 MISSING", async () => {
     // 验证 A.sharedCallNodeId 下只挂 B（不误挂 C）
     const aCall = findTraceNode(colTrace.roots, (n) => n.messageId === msgA && n.nodeId === sharedCallNodeId);
     expect(aCall).toBeDefined();
@@ -449,8 +460,9 @@ test.describe("05 Trace Assembly & Dependency Graph", () => {
     const placeholder = missingCall!.children.find((c) => c.availability === "MISSING");
     expect(placeholder).toBeDefined();
     expect(placeholder!.service).toBe(svcMissing);
+    });
 
-    // Part B: 无 parentMessageId 的旧版兼容兜底（仅凭 callerNodeId 挂载）
+    await stepCheck("没有 parentMessageId 时仍能按 callerNodeId 挂上下游", async () => {
     const legacyTraceId = randomTraceId();
     const legacyUpRoot = randomNodeId();
     const legacyCallId = randomNodeId();
@@ -512,5 +524,6 @@ test.describe("05 Trace Assembly & Dependency Graph", () => {
       (n) => n.messageId === legacyUpMsg && n.nodeId === legacyCallId,
     );
     expect(legacyCallNode?.children.some((c) => c.messageId === legacyDownMsg)).toBe(true);
+    });
   });
 });

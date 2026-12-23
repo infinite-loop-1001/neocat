@@ -6,6 +6,7 @@ import {
   type DecodedIngestResponse,
   type MessageTreeInput,
 } from "./proto.js";
+import { e2eConfig } from "./e2e-config.js";
 
 const PROTOBUF_MEDIA_TYPE = "application/x-protobuf";
 
@@ -13,7 +14,7 @@ export interface IngestCallOptions {
   protocolVersion?: string;
   gzip?: boolean;
   /**
-   * - `undefined`: 自动使用环境变量 `NEOCAT_INGEST_TOKEN`（若非空）
+   * - `undefined`: 自动使用 `E2eConfig.ingestToken`（来自 `NEOCAT_INGEST_TOKEN`，若非空）
    * - `null`: 显式不携带 `X-NC-Token`（用于测试令牌缺失）
    * - `string`: 覆盖为指定令牌
    */
@@ -33,8 +34,7 @@ function resolveToken(token: string | null | undefined): string | undefined {
   if (token !== undefined) {
     return token;
   }
-  const envToken = process.env.NEOCAT_INGEST_TOKEN?.trim();
-  return envToken ? envToken : undefined;
+  return e2eConfig.ingestToken;
 }
 
 export async function ingestTrees(

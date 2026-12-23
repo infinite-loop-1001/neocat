@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { ingestTrees } from "../../helpers/ingest-client.js";
+import { stepCheck } from "../../helpers/step-evidence.js";
 import { waitUntil } from "../../helpers/poll.js";
 import { buildTree, txNode, uniqueService, type BuiltTree } from "../../helpers/proto.js";
 import { ensureSafeCurrentHourWindow, safeCurrentHourTimestamps } from "../../helpers/time.js";
@@ -118,9 +119,11 @@ test.describe("02 Transaction Weighted Stats, Series & Sampling", () => {
       );
     }
 
-    await ingestInChunks(request, trees, 50);
+    await stepCheck("分批上报 100 条 Transaction", async () => {
+      await ingestInChunks(request, trees, 50);
+    });
 
-    // 1. 轮询 Transaction Type 汇总直到 100 条全部落盘/入内存报表
+    await stepCheck("Type 层加权结果为 total=100、failures=10、avg=180", async () => {
     const typeRows = await waitUntil(
       async () => {
         const res = await request.get(
@@ -145,8 +148,9 @@ test.describe("02 Transaction Weighted Stats, Series & Sampling", () => {
     expect(Number(urlType.tp95)).toBeCloseTo(500, 3);
     expect(Number(urlType.tp99)).toBeCloseTo(500, 3);
     expect(Number(urlType.qps)).toBeGreaterThan(0);
+    });
 
-    // 2. 校验 Name 层明细与 Type 层一致
+    await stepCheck("Name 层与 Type 层的次数、失败数和平均值一致", async () => {
     const nameRes = await request.get(
       `/api/reports/transaction/names?service=${encodeURIComponent(svc)}&type=URL&range=RECENT_1H`,
     );
@@ -158,8 +162,9 @@ test.describe("02 Transaction Weighted Stats, Series & Sampling", () => {
     expect(orderRow!.failures).toBe(10);
     expect(Number(orderRow!.failureRate)).toBeCloseTo(0.1, 5);
     expect(Number(orderRow!.avg)).toBeCloseTo(180, 3);
+    });
 
-    // 3. 校验服务与实例自动发现目录（使用 from / to epoch millis）
+    await stepCheck("服务目录发现 inst-a 和 inst-b", async () => {
     const toMs = Date.now() + 2_000;
     const servicesRes = await request.get(
       `/api/services?kind=TRANSACTION&from=${hourStartMs}&to=${toMs}`,
@@ -177,8 +182,9 @@ test.describe("02 Transaction Weighted Stats, Series & Sampling", () => {
     expect(instancesRes.status()).toBe(200);
     const instances = (await instancesRes.json()) as string[];
     expect(instances).toEqual(expect.arrayContaining(["inst-a", "inst-b"]));
+    });
 
-    // 4. 校验趋势时间桶左闭右开、无数据桶为 null（不写 0）与单实例筛选
+    await stepCheck("趋势桶左闭右开，空桶是 null，合计 Hits=100", async () => {
     const seriesRes = await request.get(
       `/api/reports/series?service=${encodeURIComponent(svc)}&kind=TRANSACTION&type=URL&name=${encodeURIComponent(txName)}&stat=HITS&range=RECENT_1H&bucket=60`,
     );
@@ -201,8 +207,9 @@ test.describe("02 Transaction Weighted Stats, Series & Sampling", () => {
     const totalHits = series.points.reduce((acc, p) => acc + (p.value === null ? 0 : Number(p.value)), 0);
     expect(totalHits).toBe(100);
     expect(series.points.some((p) => p.value === null)).toBe(true);
+    });
 
-    // 按 inst-a / inst-b 单独筛选，验证实例隔离
+    await stepCheck("按实例筛选后 inst-a 为 80 次、inst-b 平均 500ms", async () => {
     const instARes = await request.get(
       `/api/reports/series?service=${encodeURIComponent(svc)}&kind=TRANSACTION&type=URL&name=${encodeURIComponent(txName)}&stat=HITS&range=RECENT_1H&bucket=60&instances=inst-a`,
     );
@@ -221,6 +228,7 @@ test.describe("02 Transaction Weighted Stats, Series & Sampling", () => {
     for (const p of nonNullB) {
       expect(Number(p.value)).toBeCloseTo(500, 3);
     }
+    });
   });
 
   test("上报 35 条取样仅返回最新 30 条、严格按事件时间降序且 traceAvailable=true", async ({
@@ -246,8 +254,11 @@ test.describe("02 Transaction Weighted Stats, Series & Sampling", () => {
       }),
     );
 
-    await ingestInChunks(request, trees, 35);
+    await stepCheck("上报 35 条取样", async () => {
+      await ingestInChunks(request, trees, 35);
+    });
 
+    await stepCheck("只返回最新 30 条，按事件时间降序且 traceAvailable=true", async () => {
     const samples = await waitUntil(
       async () => {
         const res = await request.get(
@@ -275,5 +286,6 @@ test.describe("02 Transaction Weighted Stats, Series & Sampling", () => {
       expect(expectedNewest30.has(sample.messageId)).toBe(true);
       expect(oldest5.has(sample.messageId)).toBe(false);
     }
+    });
   });
 });
