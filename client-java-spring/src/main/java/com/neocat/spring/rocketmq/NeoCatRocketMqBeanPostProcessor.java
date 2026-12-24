@@ -39,9 +39,14 @@ public final class NeoCatRocketMqBeanPostProcessor implements BeanPostProcessor 
         return bean;
     }
 
+    /**
+     * RocketMQ 4.9.1 的 {@code getDefaultMQProducerImpl()} 已过时且无替代注册入口，
+     * 直接读取非过时的受保护字段 {@code defaultMQProducerImpl} 以避开废弃 API。
+     */
     private void registerProducerHook(DefaultMQProducer producer) {
         try {
-            DefaultMQProducerImpl impl = producer.getDefaultMQProducerImpl();
+            DefaultMQProducerImpl impl = resolveImpl(
+                    producer, DefaultMQProducer.class, "defaultMQProducerImpl", DefaultMQProducerImpl.class);
             if (Objects.nonNull(impl) && !containsHook(impl, "sendMessageHookList", sendHook)) {
                 impl.registerSendMessageHook(sendHook);
             }
@@ -50,14 +55,30 @@ public final class NeoCatRocketMqBeanPostProcessor implements BeanPostProcessor 
         }
     }
 
+    /**
+     * RocketMQ 4.9.1 的 {@code getDefaultMQPushConsumerImpl()} 已过时且无替代注册入口，
+     * 直接读取非过时的受保护字段 {@code defaultMQPushConsumerImpl} 以避开废弃 API。
+     */
     private void registerConsumerHook(DefaultMQPushConsumer consumer) {
         try {
-            DefaultMQPushConsumerImpl impl = consumer.getDefaultMQPushConsumerImpl();
+            DefaultMQPushConsumerImpl impl = resolveImpl(
+                    consumer, DefaultMQPushConsumer.class, "defaultMQPushConsumerImpl", DefaultMQPushConsumerImpl.class);
             if (Objects.nonNull(impl) && !containsHook(impl, "consumeMessageHookList", consumeHook)) {
                 impl.registerConsumeMessageHook(consumeHook);
             }
         } catch (Throwable ignored) {
             // 钩子注册失败不影响业务启动。
+        }
+    }
+
+    private static <T> T resolveImpl(Object target, Class<?> owner, String fieldName, Class<T> implType) {
+        try {
+            Field field = owner.getDeclaredField(fieldName);
+            field.setAccessible(true);
+            Object value = field.get(target);
+            return implType.isInstance(value) ? implType.cast(value) : null;
+        } catch (ReflectiveOperationException ignored) {
+            return null;
         }
     }
 

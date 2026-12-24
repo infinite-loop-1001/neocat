@@ -49,6 +49,7 @@ public final class NeoCatRocketMqSendHook implements SendMessageHook {
             Message message = context.getMessage();
             String topic = Objects.isNull(message.getTopic()) || message.getTopic().isBlank()
                     ? "unknown" : message.getTopic().trim();
+            boolean isRootTree = NeoCat.currentMessageId().isEmpty();
             tx = NeoCat.newTransaction(CATEGORY_PRODUCER, topic);
             inFlight.put(context, tx);
             tx.addTag("mq.topic", topic);
@@ -56,6 +57,10 @@ public final class NeoCatRocketMqSendHook implements SendMessageHook {
                 tx.addTag("mq.producerGroup", context.getProducerGroup().trim());
             }
             message.putUserProperty(TraceHeaders.SEND_TIME, Long.toString(System.currentTimeMillis()));
+            if (Objects.equals(context.getCommunicationMode(), CommunicationMode.ASYNC) && isRootTree) {
+                // ASYNC 在另一条线程回调结束；只解绑独立根树，避免同线程池下一条消息挂进本树并互相弹出。
+                NeoCat.detachTrace();
+            }
         } catch (Throwable ignored) {
             finishQuietly(context, tx);
         }

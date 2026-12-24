@@ -152,12 +152,12 @@ class NeoCatRocketMqSpec extends Specification {
 
         expect:
         runner.run { context ->
-            assert context.getBean(DefaultMQProducer).defaultMQProducerImpl.hasSendMessageHook()
-            assert context.getBean(DefaultMQPushConsumer).defaultMQPushConsumerImpl.hasHook()
+            assert readImpl(context.getBean(DefaultMQProducer), DefaultMQProducer, "defaultMQProducerImpl").hasSendMessageHook()
+            assert readImpl(context.getBean(DefaultMQPushConsumer), DefaultMQPushConsumer, "defaultMQPushConsumerImpl").hasHook()
         }
         runner.withPropertyValues("neocat.instrumentation.rocketmq.enabled=false").run { context ->
-            assert !context.getBean(DefaultMQProducer).defaultMQProducerImpl.hasSendMessageHook()
-            assert !context.getBean(DefaultMQPushConsumer).defaultMQPushConsumerImpl.hasHook()
+            assert !readImpl(context.getBean(DefaultMQProducer), DefaultMQProducer, "defaultMQProducerImpl").hasSendMessageHook()
+            assert !readImpl(context.getBean(DefaultMQPushConsumer), DefaultMQPushConsumer, "defaultMQPushConsumerImpl").hasHook()
         }
     }
 
@@ -228,6 +228,50 @@ class NeoCatRocketMqSpec extends Specification {
         list[1].getNodes(0).status == Transaction.SUCCESS
     }
 
+    def "同线程连续发起两条异步发送后在另一线程回调，各自独立成树且不误标 INCOMPLETE"() {
+        given:
+        def hook = new NeoCatRocketMqSendHook()
+        def first = new SendMessageContext()
+        first.setCommunicationMode(CommunicationMode.ASYNC)
+        first.setMessage(new Message("orders", "1".bytes))
+        def second = new SendMessageContext()
+        second.setCommunicationMode(CommunicationMode.ASYNC)
+        second.setMessage(new Message("payments", "2".bytes))
+        def ok = new SendResult()
+        ok.setSendStatus(SendStatus.SEND_OK)
+        def failed = new SendResult()
+        failed.setSendStatus(SendStatus.FLUSH_SLAVE_TIMEOUT)
+
+        when: "同一 AsyncSender 线程连续发送两条消息，空结果 after 均先返回"
+        hook.sendMessageBefore(first)
+        hook.sendMessageAfter(first)
+        String traceAfterFirst = NeoCat.currentTraceId()
+        hook.sendMessageBefore(second)
+        hook.sendMessageAfter(second)
+        String traceAfterSecond = NeoCat.currentTraceId()
+
+        and: "模拟 Netty 回调线程在另一线程先完成 first，再完成 second"
+        def callback = Thread.start {
+            first.setSendResult(ok)
+            hook.sendMessageAfter(first)
+            second.setSendResult(failed)
+            hook.sendMessageAfter(second)
+        }
+        callback.join(2000)
+
+        then: "发送线程已解绑，两条消息各自独立成树且保留真实结果"
+        traceAfterFirst == ""
+        traceAfterSecond == ""
+        def list = trees()
+        list.size() == 2
+        list.every { it.nodesCount == 1 }
+        def firstNode = list.find { it.getNodes(0).name == "orders" }.getNodes(0)
+        def secondNode = list.find { it.getNodes(0).name == "payments" }.getNodes(0)
+        firstNode.status == Transaction.SUCCESS
+        secondNode.status == Transaction.FAILURE
+        secondNode.tagsMap["mq.sendStatus"] == "FLUSH_SLAVE_TIMEOUT"
+    }
+
     def "同一消费上下文重复回调只产生一棵树且不增加丢弃计数"() {
         given:
         long droppedBefore = NeoCat.dropped()
@@ -274,9 +318,15 @@ class RocketMQTemplate {
         bpp.postProcessAfterInitialization(producer, "producer-again")
 
         then:
-        def hooks = readHooks(producer.defaultMQProducerImpl, "sendMessageHookList")
+        def hooks = readHooks(readImpl(producer, DefaultMQProducer, "defaultMQProducerImpl"), "sendMessageHookList")
         hooks.size() == 1
         hooks[0] instanceof NeoCatRocketMqSendHook
+    }
+
+    private static Object readImpl(Object target, Class<?> owner, String fieldName) {
+        def field = owner.getDeclaredField(fieldName)
+        field.accessible = true
+        return field.get(target)
     }
 
     private static List readHooks(Object impl, String fieldName) {
