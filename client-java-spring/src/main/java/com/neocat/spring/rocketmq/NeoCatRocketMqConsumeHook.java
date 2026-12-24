@@ -1,6 +1,9 @@
 package com.neocat.spring.rocketmq;
 
+import java.util.Collections;
+import java.util.IdentityHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 
 import com.neocat.client.NeoCat;
@@ -28,7 +31,12 @@ public final class NeoCatRocketMqConsumeHook implements ConsumeMessageHook {
 
     private static final String HOOK_NAME = "neocat-rocketmq-consume-hook";
 
-    private static final ThreadLocal<Transaction> CURRENT = new ThreadLocal<>();
+    /**
+     * 同一消费上下文只开一棵树。钩子被重复注册时，第二次 before 不能再 {@code clearTrace}，
+     * 否则会把第一次已经开始的树丢掉。
+     */
+    private final Map<ConsumeMessageContext, Transaction> inFlight =
+            Collections.synchronizedMap(new IdentityHashMap<>());
 
     @Override
     public String hookName() {
@@ -44,9 +52,10 @@ public final class NeoCatRocketMqConsumeHook implements ConsumeMessageHook {
         if (Objects.isNull(messages)) {
             return;
         }
-        if (messages.isEmpty()) {
+        if (messages.isEmpty() || inFlight.containsKey(context)) {
             return;
         }
+        Transaction tx = null;
         try {
             MessageExt first = messages.get(0);
             String topic = Objects.isNull(first.getTopic()) || first.getTopic().isBlank()
@@ -55,35 +64,46 @@ public final class NeoCatRocketMqConsumeHook implements ConsumeMessageHook {
             String name = InstrumentationSupport.formatTopicGroup(topic, group);
 
             NeoCat.clearTrace();
-            Transaction tx = NeoCat.newTransaction(CATEGORY_CONSUMER, name);
+            tx = NeoCat.newTransaction(CATEGORY_CONSUMER, name);
+            inFlight.put(context, tx);
             tx.addTag("mq.topic", topic);
             if (!group.isBlank()) {
                 tx.addTag("mq.group", group);
             }
             tx.addTag("mq.batchSize", Integer.toString(messages.size()));
-            CURRENT.set(tx);
 
             recordLatency(name, topic, group, first);
         } catch (Throwable ignored) {
-            // 监控钩子异常绝不影响消息消费。
+            finishQuietly(context, tx);
         }
     }
 
     @Override
     public void consumeMessageAfter(ConsumeMessageContext context) {
-        Transaction tx = CURRENT.get();
+        Transaction tx = Objects.isNull(context) ? null : inFlight.remove(context);
         try {
-            if (Objects.nonNull(tx)) {
-                if (Objects.nonNull(context) && !context.isSuccess()) {
-                    tx.setStatus(Transaction.FAILURE);
-                }
-                tx.complete();
+            if (Objects.nonNull(tx) && Objects.nonNull(context) && !context.isSuccess()) {
+                tx.setStatus(Transaction.FAILURE);
             }
         } catch (Throwable ignored) {
-            // 监控完成异常不影响消费循环。
+            // 状态采集失败仍要结束事务并清理线程。
         } finally {
-            CURRENT.remove();
+            finishQuietly(null, tx);
             NeoCat.clearTrace();
+        }
+    }
+
+    private void finishQuietly(ConsumeMessageContext context, Transaction tx) {
+        if (Objects.nonNull(context)) {
+            inFlight.remove(context);
+        }
+        if (Objects.isNull(tx)) {
+            return;
+        }
+        try {
+            tx.complete();
+        } catch (Throwable ignored) {
+            // 监控完成异常不影响消费循环。
         }
     }
 

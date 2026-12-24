@@ -9,6 +9,7 @@ import com.neocat.spring.NeoCatSdkConfiguration
 import com.neocat.spring.TestIngestDecoder
 import org.apache.rocketmq.client.consumer.DefaultMQPushConsumer
 import org.apache.rocketmq.client.hook.ConsumeMessageContext
+import org.apache.rocketmq.client.impl.CommunicationMode
 import org.apache.rocketmq.client.hook.SendMessageContext
 import org.apache.rocketmq.client.producer.DefaultMQProducer
 import org.apache.rocketmq.client.producer.SendResult
@@ -17,6 +18,7 @@ import org.apache.rocketmq.common.message.Message
 import org.apache.rocketmq.common.message.MessageExt
 import org.springframework.boot.autoconfigure.AutoConfigurations
 import org.springframework.boot.test.context.runner.ApplicationContextRunner
+import groovy.lang.GroovyClassLoader
 import spock.lang.Specification
 
 import java.util.concurrent.CopyOnWriteArrayList
@@ -157,5 +159,129 @@ class NeoCatRocketMqSpec extends Specification {
             assert !context.getBean(DefaultMQProducer).defaultMQProducerImpl.hasSendMessageHook()
             assert !context.getBean(DefaultMQPushConsumer).defaultMQPushConsumerImpl.hasHook()
         }
+    }
+
+    def "同一发送上下文重复回调只产生一条 Producer 事务，下一次发送仍独立成树"() {
+        given:
+        def hook = new NeoCatRocketMqSendHook()
+        def ok = new SendResult()
+        ok.setSendStatus(SendStatus.SEND_OK)
+
+        when:
+        def first = new SendMessageContext()
+        first.setMessage(new Message("orders", "x".bytes))
+        hook.sendMessageBefore(first)
+        hook.sendMessageBefore(first)
+        first.setSendResult(ok)
+        hook.sendMessageAfter(first)
+        hook.sendMessageAfter(first)
+
+        def second = new SendMessageContext()
+        second.setMessage(new Message("payments", "y".bytes))
+        hook.sendMessageBefore(second)
+        second.setSendResult(ok)
+        hook.sendMessageAfter(second)
+
+        then:
+        def list = trees()
+        list.size() == 2
+        list[0].nodesCount == 1
+        list[0].getNodes(0).name == "orders"
+        list[0].getNodes(0).status == Transaction.SUCCESS
+        list[1].nodesCount == 1
+        list[1].getNodes(0).name == "payments"
+        list[1].getNodes(0).status == Transaction.SUCCESS
+    }
+
+    def "异步发送等到回调里的真实结果再结束，单向发送在第一次 after 结束"() {
+        given:
+        def hook = new NeoCatRocketMqSendHook()
+        def async = new SendMessageContext()
+        async.setCommunicationMode(CommunicationMode.ASYNC)
+        async.setMessage(new Message("orders", "x".bytes))
+
+        when: "调用线程上的空结果 after 还不提交"
+        hook.sendMessageBefore(async)
+        hook.sendMessageAfter(async)
+
+        then:
+        trees().empty
+
+        when: "回调线程带回非 SEND_OK"
+        def failed = new SendResult()
+        failed.setSendStatus(SendStatus.FLUSH_DISK_TIMEOUT)
+        async.setSendResult(failed)
+        hook.sendMessageAfter(async)
+        def oneway = new SendMessageContext()
+        oneway.setCommunicationMode(CommunicationMode.ONEWAY)
+        oneway.setMessage(new Message("audit", "y".bytes))
+        hook.sendMessageBefore(oneway)
+        hook.sendMessageAfter(oneway)
+
+        then:
+        def list = trees()
+        list.size() == 2
+        list[0].getNodes(0).name == "orders"
+        list[0].getNodes(0).status == Transaction.FAILURE
+        list[0].getNodes(0).tagsMap["mq.sendStatus"] == "FLUSH_DISK_TIMEOUT"
+        list[1].getNodes(0).name == "audit"
+        list[1].getNodes(0).status == Transaction.SUCCESS
+    }
+
+    def "同一消费上下文重复回调只产生一棵树且不增加丢弃计数"() {
+        given:
+        long droppedBefore = NeoCat.dropped()
+        def hook = new NeoCatRocketMqConsumeHook()
+        def msg = new MessageExt()
+        msg.setTopic("orders")
+        def ctx = new ConsumeMessageContext()
+        ctx.setConsumerGroup("billing-group")
+        ctx.setMsgList([msg])
+
+        when:
+        hook.consumeMessageBefore(ctx)
+        hook.consumeMessageBefore(ctx)
+        ctx.setSuccess(true)
+        hook.consumeMessageAfter(ctx)
+        hook.consumeMessageAfter(ctx)
+
+        then:
+        NeoCat.dropped() == droppedBefore
+        NeoCat.currentTraceId() == ""
+        def list = trees()
+        list.size() == 1
+        list[0].getNodes(0).name == "orders:billing-group"
+        list[0].getNodes(0).status == Transaction.SUCCESS
+    }
+
+    def "生产者与 RocketMQTemplate 共用实例时发送钩子只注册一次"() {
+        given:
+        def producer = new DefaultMQProducer("p-group")
+        def bpp = new NeoCatRocketMqBeanPostProcessor()
+        def templateClass = new GroovyClassLoader().parseClass('''
+package org.apache.rocketmq.spring.core
+class RocketMQTemplate {
+    Object producer
+    Object getProducer() { return producer }
+}
+''')
+        def template = templateClass.getDeclaredConstructor().newInstance()
+        template.producer = producer
+
+        when:
+        bpp.postProcessAfterInitialization(producer, "producer")
+        bpp.postProcessAfterInitialization(template, "rocketMQTemplate")
+        bpp.postProcessAfterInitialization(producer, "producer-again")
+
+        then:
+        def hooks = readHooks(producer.defaultMQProducerImpl, "sendMessageHookList")
+        hooks.size() == 1
+        hooks[0] instanceof NeoCatRocketMqSendHook
+    }
+
+    private static List readHooks(Object impl, String fieldName) {
+        def field = impl.class.getDeclaredField(fieldName)
+        field.accessible = true
+        return field.get(impl) as List
     }
 }

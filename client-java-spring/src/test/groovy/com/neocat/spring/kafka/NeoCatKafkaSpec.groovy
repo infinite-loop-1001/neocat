@@ -18,8 +18,11 @@ import org.apache.kafka.common.header.internals.RecordHeaders
 import org.apache.kafka.common.record.TimestampType
 import org.springframework.boot.autoconfigure.AutoConfigurations
 import org.springframework.boot.test.context.runner.ApplicationContextRunner
+import org.springframework.kafka.config.ConcurrentKafkaListenerContainerFactory
 import org.springframework.kafka.core.DefaultKafkaProducerFactory
 import org.springframework.kafka.core.ProducerFactory
+import org.springframework.kafka.listener.CompositeRecordInterceptor
+import org.springframework.kafka.listener.RecordInterceptor
 import spock.lang.Specification
 
 import java.nio.charset.StandardCharsets
@@ -157,5 +160,66 @@ class NeoCatKafkaSpec extends Specification {
         runner.withPropertyValues("neocat.instrumentation.kafka.enabled=false").run { context ->
             assert context.getBean(ProducerFactory).getPostProcessors().isEmpty()
         }
+    }
+
+    def "已有 RecordInterceptor 与 NeoCat 合成执行，重复装配不再套一层"() {
+        given:
+        def calls = []
+        RecordInterceptor<String, String> user = new RecordInterceptor<String, String>() {
+            @Override
+            ConsumerRecord<String, String> intercept(ConsumerRecord<String, String> record, Consumer<String, String> consumer) {
+                calls << record.topic()
+                return record
+            }
+        }
+        def factory = new ConcurrentKafkaListenerContainerFactory<String, String>()
+        factory.containerProperties.groupId = "billing-group"
+        factory.setRecordInterceptor(user)
+        def bpp = new NeoCatKafkaBeanPostProcessor()
+
+        when:
+        bpp.postProcessAfterInitialization(factory, "kafkaFactory")
+        def installed = readField(factory, "recordInterceptor")
+        def record = new ConsumerRecord<String, String>(
+                "orders", 0, 1L, System.currentTimeMillis(), TimestampType.CREATE_TIME, 0, 0,
+                "k", "v", new RecordHeaders(), Optional.empty())
+        installed.intercept(record, null)
+        installed.afterRecord(record, null)
+        bpp.postProcessAfterInitialization(factory, "kafkaFactory")
+
+        then:
+        installed instanceof CompositeRecordInterceptor
+        calls == ["orders"]
+        readField(factory, "recordInterceptor").is(installed)
+        def list = trees()
+        list.size() == 1
+        list[0].getNodes(0).category == "Kafka.Consumer"
+        list[0].getNodes(0).name == "orders:billing-group"
+        NeoCat.currentTraceId() == ""
+    }
+
+    def "监听容器没有业务拦截器时直接安装 NeoCat"() {
+        given:
+        def factory = new ConcurrentKafkaListenerContainerFactory<String, String>()
+
+        when:
+        new NeoCatKafkaBeanPostProcessor().postProcessAfterInitialization(factory, "kafkaFactory")
+
+        then:
+        readField(factory, "recordInterceptor") instanceof NeoCatKafkaRecordInterceptor
+    }
+
+    private static Object readField(Object target, String name) {
+        Class<?> type = target.class
+        while (type != null) {
+            try {
+                def field = type.getDeclaredField(name)
+                field.accessible = true
+                return field.get(target)
+            } catch (NoSuchFieldException ignored) {
+                type = type.superclass
+            }
+        }
+        throw new NoSuchFieldException(name)
     }
 }

@@ -1,6 +1,8 @@
 package com.neocat.spring.rocketmq;
 
+import java.lang.reflect.Field;
 import java.lang.reflect.Method;
+import java.util.List;
 import java.util.Objects;
 
 import org.apache.rocketmq.client.consumer.DefaultMQPushConsumer;
@@ -40,7 +42,7 @@ public final class NeoCatRocketMqBeanPostProcessor implements BeanPostProcessor 
     private void registerProducerHook(DefaultMQProducer producer) {
         try {
             DefaultMQProducerImpl impl = producer.getDefaultMQProducerImpl();
-            if (Objects.nonNull(impl)) {
+            if (Objects.nonNull(impl) && !containsHook(impl, "sendMessageHookList", sendHook)) {
                 impl.registerSendMessageHook(sendHook);
             }
         } catch (Throwable ignored) {
@@ -51,11 +53,26 @@ public final class NeoCatRocketMqBeanPostProcessor implements BeanPostProcessor 
     private void registerConsumerHook(DefaultMQPushConsumer consumer) {
         try {
             DefaultMQPushConsumerImpl impl = consumer.getDefaultMQPushConsumerImpl();
-            if (Objects.nonNull(impl)) {
+            if (Objects.nonNull(impl) && !containsHook(impl, "consumeMessageHookList", consumeHook)) {
                 impl.registerConsumeMessageHook(consumeHook);
             }
         } catch (Throwable ignored) {
             // 钩子注册失败不影响业务启动。
+        }
+    }
+
+    /**
+     * RocketMQ Spring Starter 同时暴露 {@code DefaultMQProducer} 与 {@code RocketMQTemplate}，
+     * 二者指向同一个生产者。钩子列表只追加、不判重，重复注册会让一次发送回调两次。
+     */
+    private static boolean containsHook(Object impl, String fieldName, Object hook) {
+        try {
+            Field field = impl.getClass().getDeclaredField(fieldName);
+            field.setAccessible(true);
+            Object value = field.get(impl);
+            return value instanceof List<?> hooks && hooks.contains(hook);
+        } catch (ReflectiveOperationException ignored) {
+            return false;
         }
     }
 
