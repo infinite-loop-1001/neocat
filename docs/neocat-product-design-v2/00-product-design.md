@@ -102,7 +102,7 @@ Trace 组装只负责建立跨服务调用关系；一棵本地树仍独立参�
 
 平台时区在首次初始化时设置，一期运行中不可修改。所有自然周期、环比、告警分钟点均使用该固定时区。
 
-固定周期和快捷范围见 [03-reports-time-buckets.md](./03-reports-time-buckets.md)。
+固定周期和快捷范围见 [03-reports-time-buckets.md](./03-reports-time-buckets.md)。列表与总览用自然周期窗口；Transaction、Event、Problem 的名称趋势默认只显示截止时间。
 
 ## 5. CAT 口径的 QPS
 
@@ -177,7 +177,7 @@ QPS = 范围内总次数 / 报表实际覆盖秒数
 | 17 | Transaction 诊断 | 用户选服务 | Type → Name → Hits 趋势 → 机器 → 取样 | 进入 Trace |
 | 18 | Event 诊断 | 用户选服务 | Type → Name → Hits/QPS 趋势 → 取样 | 无耗时分位 |
 | 19 | Problem 诊断 | 失败/慢规则派生 | 分类 → 异常名/Name → 趋势/取样 | 慢类有分位，异常无分位 |
-| 20 | Heartbeat | JVM 上报 | 实例列表 → Top N 折线 → 机器明细 | 不合并 JVM 值 |
+| 20 | Host | JVM 上报 | 实例列表 → Top N 折线 → 机器明细 | 页面称 Host；类型仍是 Heartbeat；不合并 JVM 值 |
 | 21 | Metric 诊断 | Metric 上报 | 小时内排名 → Top1000 + other → 趋势 | 被合入 other 的具体序列显示缺口 |
 | 22 | 依赖诊断 | 跨服务关系上报 | 上下游列表 → 趋势 → Trace | 缺下游树显示缺失节点 |
 | 23 | 时间滚动 | 分钟/小时边界 | 实时桶 → 小时 → 日/周/月 | 按留存期限清理 |
@@ -266,8 +266,8 @@ QPS = 范围内总次数 / 报表实际覆盖秒数
 4. 队列满丢弃且业务不阻塞；单 Analyzer 失败不拖垮其他分析。
 5. Transaction/Event 完成 Type → Name → Hits 趋势 → 机器 → 最近30条取样 → Trace。
 6. QPS 与 CAT 口径一致；时间桶、部分桶、空数据和实时桶可解释。
-7. Problem 五类可查询；异常按异常名、慢类按 Transaction Name 聚合。
-8. Heartbeat 只覆盖 JVM，并按实例展示。
+7. Problem 只展示有数据的分类，顺序固定；异常按异常名、慢类按 Transaction Name 聚合。
+8. Host 只覆盖 JVM，并按实例展示；类型仍是 Heartbeat。
 9. Metric Top1000 + other、跨小时缺口和分位/环比可用。
 10. 依赖上下游列表、趋势和代表性 Trace 可用。
 11. 组织大盘卡片支持单指标多统计项聚合、四则运算、维度下钻和缺口。

@@ -75,7 +75,7 @@ instanceId 首次出现在服务下 → 创建实例
 服务/实例列表显示规则：
 
 - 当前 Transaction 页面按当前时间范围内有 Transaction 数据过滤；
-- Event、Problem、Heartbeat、Metric、依赖页面按各自数据类型过滤；
+- Event、Problem、Host、Metric、依赖页面按各自数据类型过滤；Host 看的是 Heartbeat 数据；
 - 历史时间范围查询可以重新显示历史上有数据的服务/实例；
 - 不做永久空壳实例展示、手工删除或归档状态。
 

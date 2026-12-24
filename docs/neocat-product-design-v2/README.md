@@ -13,7 +13,7 @@
 | [00-product-design.md](./00-product-design.md) | 产品总纲、共享概念、统一时间/指标语义、角色权限、完整业务流程矩阵、验收总表 |
 | [01-identity-organization.md](./01-identity-organization.md) | 初始化、账号、登录会话、组织树、成员继承、组织权限 |
 | [02-ingest-trace.md](./02-ingest-trace.md) | 上报契约语义、MessageTree、Trace、自动发现、幂等、迟到、过载与数据质量 |
-| [03-reports-time-buckets.md](./03-reports-time-buckets.md) | 时间范围、时间桶、QPS、Transaction、Event、Problem、Heartbeat、取样与图表行为 |
+| [03-reports-time-buckets.md](./03-reports-time-buckets.md) | 时间范围、截止时间、时间桶、QPS、Transaction、Event、Problem、Host、取样与图表行为 |
 | [04-metric-dependency.md](./04-metric-dependency.md) | Metric 标签序列、Top 1000/other、分位、依赖报表、跨服务缺失语义 |
 | [05-dashboards.md](./05-dashboards.md) | 叶子组织大盘、卡片、统计项聚合、四则运算、维度下钻、阈值线 |
 | [06-alerts-notifications.md](./06-alerts-notifications.md) | 服务告警、组织告警、预告警、启停、滑动窗口、通知与规则失效 |

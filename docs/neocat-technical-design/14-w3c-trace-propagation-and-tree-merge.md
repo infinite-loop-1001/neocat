@@ -260,7 +260,7 @@ enum Kind {
 
 1. **路由与导航（`router.ts`、`ShellView.vue`、`service-search.ts`）**：
    - **顶栏左侧**：`NeoCat` 品牌后紧跟**服务下拉选择器**，支持模糊检索（精确 / 前缀 / 子串 / 有序子序列）及键盘上下选择。
-   - **左侧边栏（`side-rail`）**：上方保留服务级 6 个监控域（`Transaction` / `Event` / `Problem` / `Heartbeat` / `Metric` / `Dependency`），分隔线下方 `GLOBAL` 分组收纳「Trace 查询（`/trace`）」、「组织大盘（`/dashboards`）」与「告警（`/alerts`）」。
+   - **左侧边栏（`side-rail`）**：上方保留服务级 6 个监控域（`Transaction` / `Event` / `Problem` / `Host` / `Metric` / `Dependency`）。Host 的路径是 `/host`，报表类型仍是 `HEARTBEAT`。分隔线下方 `GLOBAL` 分组收纳「Trace 查询（`/trace`）」、「组织大盘（`/dashboards`）」与「告警（`/alerts`）」。
    - 单服务 `MessageTree` 路由：`/message-trees/:messageId`（`MessageTreeView.vue`）。
    - 独立 Trace 路由：`/trace` 与 `/trace/:traceId`（`TraceView.vue`，支持 `?focus=:messageId`）。
    - `SeriesView.vue` 与 `ProblemView.vue` 的抽检记录点击跳转 `/message-trees/:messageId`。

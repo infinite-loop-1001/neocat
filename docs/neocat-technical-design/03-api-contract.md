@@ -134,8 +134,12 @@ kind      = TRANSACTION | EVENT | PROBLEM | METRIC | HEARTBEAT | DEPENDENCY
 range     = HOUR:<epoch> | DAY:<yyyy-MM-dd> | WEEK:<yyyy-MM-dd> | MONTH:<yyyy-MM> |
             RECENT_1H | RECENT_3H | RECENT_6H | RECENT_12H | RECENT_24H | TODAY | THIS_WEEK |
             SPAN:<fromEpochMillis>:<toEpochMillis>
-          SPAN 是任意左闭右开区间（详情里的 yyyy-MM-dd HH:mm:ss 起止）。
-          桶起点仍按平台时区与粒度向下对齐，首尾不足一桶标为部分覆盖。
+          SPAN 是任意左闭右开区间（名称趋势里的 yyyy-MM-dd HH:mm:ss 起止）。
+          未带 bucket 时按区间长度选粒度，与快捷范围同一张表。
+          格式非法或终点不晚于起点时回退 RECENT_1H。
+          桶起点仍按平台时区与粒度向下对齐，窗口不被对齐扩成整桶；
+          首尾不足一桶标为部分覆盖。取样使用填写的起止时刻。
+          名称趋势的 H/D/W/M 会另传 bucket：60 / 600 / 3600 / 86400。
 bucket    = 可省略；省略时按 range 的默认粒度
             只接受已定义的粒度档位：60 | 300 | 600 | 1200 | 3600 | 86400（秒）
             取值不在这组档位时**忽略该参数**，回落到 range 的默认粒度
@@ -189,11 +193,11 @@ bucket 只覆盖粒度，不改变窗口
 
 | 方法 | 路径 | 说明 |
 |---|---|---|
-| GET | `/api/reports/problem/categories?service=&range=` | 5 类：`EXCEPTION, SLOW_URL, SLOW_SQL, SLOW_CALL, SLOW_CACHE` |
+| GET | `/api/reports/problem/categories?service=&range=` | 5 类：`EXCEPTION, SLOW_URL, SLOW_SQL, SLOW_CALL, SLOW_CACHE`。页面只展示次数大于 0 的类，顺序固定为异常、慢请求、慢 SQL、慢调用、慢缓存 |
 | GET | `/api/reports/problem/names?service=&category=&range=&thresholdMs=` | 异常按异常名、慢类按 Transaction Name；`thresholdMs` 只筛已归类记录 |
 | GET | `/api/reports/problem/series?service=&category=&name=&stat=&range=&bucket=&mom=` | 慢类支持分位；异常不支持分位（请求分位 → 400 `INVALID_PARAM`）。**后端当前未实现该路径**；前端 Problem 下钻改用通用 `/api/reports/series?kind=PROBLEM`，语义相同 |
 
-### 4.6 Heartbeat（仅 JVM）
+### 4.6 Heartbeat（仅 JVM，页面称 Host）
 
 | 方法 | 路径 | 说明 |
 |---|---|---|
@@ -429,11 +433,12 @@ Metric 页面使用以下独立契约（`MetricCountController`），当前小�
 | `/services` | 服务列表 | `GET /api/services` |
 | `/svc/:service/transaction` | Transaction Type 列表 | `/api/reports/transaction/types` |
 | `/svc/:service/transaction/:type` | Name 列表 | `/api/reports/transaction/names` |
-| `/svc/:service/transaction/:type/:name` | 趋势 + 取样 | `series` + `machines` + `samples` |
-| `/svc/:service/event…` | Event 三段 | `/api/reports/event/*` |
+| `/svc/:service/transaction/:type/:name` | 趋势 + 取样；时间导航只显示截止时间 | `series` + `machines` + `samples` |
+| `/svc/:service/event…` | Event 三段；名称趋势的时间导航只显示截止时间 | `/api/reports/event/*` |
 | `/svc/:service/problem` | Problem 五类列表 | `/api/reports/problem/categories` + `/names` |
-| `/svc/:service/problem/:type/:name` | Problem 趋势 + 取样 | 通用 `series` + `samples`（`kind=PROBLEM`）+ `machines` |
-| `/svc/:service/heartbeat` | Heartbeat | `/api/reports/heartbeat/*` |
+| `/svc/:service/problem/:type/:name` | Problem 趋势 + 取样；时间导航只显示截止时间 | 通用 `series` + `samples`（`kind=PROBLEM`）+ `machines` |
+| `/svc/:service/host` | Host | `/api/reports/heartbeat/*` |
+| `/svc/:service/heartbeat` | 进入 Host | 同上 |
 | `/svc/:service/metric` | Metric | `/api/reports/metric/*` |
 | `/svc/:service/metric/:metric` | Metric count 详情 | `/api/reports/metric/labels`、`/api/reports/metric/count` |
 | `/svc/:service/dependency` | 依赖 | `/api/reports/dependency/*` |

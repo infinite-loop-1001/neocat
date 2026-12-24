@@ -55,7 +55,7 @@
 | 17 | Transaction 诊断 | QRY/TRC | query + trace | 报表 Type→Name→趋势→取样→Trace | 03 §7 |
 | 18 | Event 诊断 | QRY | query | 报表（Event） | 03 §8 |
 | 19 | Problem 诊断 | QRY/ANL | analysis + query | Problem | 03 §9 |
-| 20 | Heartbeat | QRY | query | Heartbeat | 03 §10 |
+| 20 | Host | QRY | query | Host（类型 HEARTBEAT） | 03 §10 |
 | 21 | Metric 诊断 | QRY/ANL | analysis + query | Metric | 04 §1–4 |
 | 22 | 依赖诊断 | QRY/ANL | analysis + query + trace | 依赖 | 04 §6–8 |
 | 23 | 时间滚动与留存 | PLT | analysis（调度）+ platform + query | 时间范围控件 | 03 §2, 00 §10 |

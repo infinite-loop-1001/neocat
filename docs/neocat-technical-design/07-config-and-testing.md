@@ -150,7 +150,7 @@ export async function api<T>(path: string, init?: RequestInit): Promise<T> {
 2. 账号：创建、重置密码、授予/取消 ADMIN、禁用/启用。
 3. 组织：建节点、加/移成员、删除预览与二次确认、叶子资源约束。
 4. 目录：随 `kind` 与 `range` 变化的服务/实例列表（含"无数据不展示"）。
-5. 报表：Transaction/Event/Problem/Heartbeat/Metric/依赖 全域，**含缺口点**（`value: null`）与部分覆盖点。
+5. 报表：Transaction/Event/Problem/Host/Metric/依赖 全域，**含缺口点**（`value: null`）与部分覆盖点。Host 的接口类型仍是 Heartbeat。
 6. 取样 30 条 → Trace（含缺失节点、过期分支）。
 7. 大盘：叶子大盘、卡片增删改、公式单位校验失败示例、阈值线、机器下钻。
 8. 告警：草稿预告警三态、保存即关闭、启用/关闭、编辑自动关闭、组织告警目标并集。

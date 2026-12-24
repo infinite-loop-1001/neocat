@@ -78,8 +78,8 @@ NeoCat 业务验收
 │   │   ├── R11 桶边界、部分覆盖与实时刷新
 │   │   ├── R12 零值、缺数与未来时间
 │   │   ├── R13 日/周/月环比与分位重算
-│   │   ├── R14 Heartbeat 实例隔离与 Top N
-│   │   ├── R15 Heartbeat 缺字段、累计值与指标说明
+│   │   ├── R14 Host 实例隔离与 Top N
+│   │   ├── R15 Host 缺字段、累计值与指标说明
 │   │   ├── R16 Metric 总览 count 与详情导航
 │   │   ├── R17 Metric 标签规范化、OR/AND 与清空
 │   │   ├── R18 Metric Top1000 与 other
